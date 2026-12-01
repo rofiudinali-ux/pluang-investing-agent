@@ -1,0 +1,26 @@
+# Python caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Secrets & local runtime credentials (NEVER commit)
+.env
+*.env
+*secret*
+*token*
+*credentials*
+*.key
+*.pem
+telegram.env
+telegram_offset.txt
+mcp_config.json
+mcp_oauth_tokens.json
+
+# Volatile local caches / OS junk
+yf_info_cache.json
+*.bak
+.DS_Store
+
+# Personal portfolio state backups (keep out of public repos)
+state_backup/

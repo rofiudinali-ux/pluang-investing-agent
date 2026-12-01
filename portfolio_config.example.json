@@ -1,0 +1,548 @@
+{
+  "version": "3.1",
+  "allow_etfs": false,
+  "base_currencies": [
+    "USD",
+    "IDR"
+  ],
+  "allocation_targets": {
+    "core": 80.0,
+    "etf": 0.0,
+    "swing": 10.0,
+    "cash": 10.0
+  },
+  "allocation_ranges": {
+    "core": [
+      70.0,
+      90.0
+    ],
+    "etf": [
+      0.0,
+      0.0
+    ],
+    "swing": [
+      5.0,
+      15.0
+    ],
+    "cash": [
+      3.0,
+      15.0
+    ]
+  },
+  "allocation_controls": {
+    "soft_warning_buffer_pct": 1.5,
+    "sector_soft_warning_buffer_pct": 5.0,
+    "hard_purchase_block_at_cap": false,
+    "drift_review_pct": 5.0,
+    "trim_trigger_buffer_pct": 3.0,
+    "require_user_approval_for_exceptions": true
+  },
+  "position_caps": {
+    "etf_max_pct": 0.0,
+    "core_max_pct": 12.0,
+    "swing_max_pct": 5.0,
+    "sector_max_pct": 35.0,
+    "theme_target_max_pct": 30.0,
+    "theme_hard_max_pct": 35.0,
+    "micro_position_pct": 1.5,
+    "overweight_trim_buffer_pct": 3.0,
+    "target_positions_min": 15,
+    "target_positions_max": 25
+  },
+  "risk_limits": {
+    "swing_risk_normal_pct": 0.5,
+    "swing_risk_speculative_pct": 0.25,
+    "max_open_swing_risk_pct": 2.0,
+    "min_reward_to_risk": 2.0,
+    "min_trades_before_swing_scale": 50,
+    "recommended_trades_min": 50,
+    "recommended_trades_max": 100,
+    "swing_target_range_pct": [
+      10.0,
+      15.0
+    ],
+    "earnings_blackout_trading_days": 5,
+    "target1_scale_out_pct": 50.0,
+    "portfolio_drawdown_review_pct": 15.0
+  },
+  "cash_regimes": {
+    "attractive_opportunities": [
+      3.0,
+      5.0
+    ],
+    "normal": [
+      5.0,
+      10.0
+    ],
+    "elevated_uncertainty": [
+      10.0,
+      15.0
+    ],
+    "systemic_uncertainty_max": 20.0
+  },
+  "quality_preferences": {
+    "preferred_roic_pct": 15.0,
+    "require_positive_fcf": true,
+    "consecutive_deterioration_quarters": 2
+  },
+  "execution_safety": {
+    "default_mode": "READ_ONLY",
+    "kill_switch_active": false,
+    "quote_tolerance_pct": 0.5,
+    "us_quote_max_age_seconds": 120,
+    "idx_quote_max_age_seconds": 240,
+    "market_data_max_age_seconds": 300,
+    "require_live_account_reconciliation": true,
+    "block_retry_on_ambiguous_timeout": true,
+    "fractional_gtc_allowed": false,
+    "require_separate_cancel_confirmation": true
+  },
+  "pluang_fees": {
+    "us_commission_pct": 0.3,
+    "us_jfx_kbi_pct": 0.05,
+    "us_jfx_kbi_max_usd": 0.1,
+    "vat_rate": 0.11,
+    "us_fx_conversion_pct": 0.25,
+    "us_estimated_sell_reg_fee_pct": 0.02,
+    "idx_buy_all_in_pct": 0.15,
+    "idx_sell_all_in_pct": 0.25,
+    "us_dividend_withholding_non_lev_pct": 15.0
+  },
+  "data_quality": {
+    "max_fundamental_age_days": 120,
+    "max_quote_age_seconds": 300,
+    "require_source_provenance": true
+  },
+  "stress_tests": {
+    "broad_market_decline_20": {
+      "equity_shock_pct": -20.0
+    },
+    "broad_market_crash_30": {
+      "equity_shock_pct": -30.0
+    },
+    "tech_ai_selloff_35": {
+      "tech_cluster_shock_pct": -35.0,
+      "other_equity_shock_pct": -12.0
+    },
+    "major_holding_shock_40": {
+      "top_holding_shock_pct": -40.0,
+      "peer_shock_pct": -15.0
+    },
+    "usd_idr_shock_neg15": {
+      "fx_shock_pct": -15.0
+    },
+    "usd_idr_shock_pos15": {
+      "fx_shock_pct": 15.0
+    },
+    "high_rates_duration_shock": {
+      "growth_tech_shock_pct": -25.0,
+      "defensive_value_shock_pct": -8.0
+    },
+    "correlated_shock_crash": {
+      "equity_shock_pct": -28.0,
+      "fx_shock_pct": 8.0
+    }
+  },
+  "benchmarks": {
+    "us_equities": "^SP500TR",
+    "id_equities": "^JKSE",
+    "fx_pair": "USDIDR=X",
+    "blended_weights": {
+      "us_equities": 0.9,
+      "id_equities": 0.0,
+      "cash": 0.1
+    }
+  },
+  "monitored_themes": [
+    "ai",
+    "semiconductors",
+    "cloud_infrastructure",
+    "data_centers"
+  ],
+  "share_class_aliases": {
+    "GOOGL": "GOOG"
+  },
+  "outside_screening_universe": [
+    "V",
+    "MA",
+    "JPM",
+    "UNH",
+    "ABBV",
+    "LLY",
+    "JNJ",
+    "MRK",
+    "COST",
+    "HD",
+    "PG",
+    "WMT",
+    "KO",
+    "PEP",
+    "XOM",
+    "CVX",
+    "CAT",
+    "LIN"
+  ],
+  "classifications": {
+    "NVDA": {
+      "tier": "core",
+      "sector": "Information Technology",
+      "themes": [
+        "ai",
+        "semiconductors",
+        "data_centers"
+      ],
+      "currency": "USD"
+    },
+    "AVGO": {
+      "tier": "core",
+      "sector": "Information Technology",
+      "themes": [
+        "ai",
+        "semiconductors",
+        "cloud_infrastructure",
+        "data_centers"
+      ],
+      "currency": "USD"
+    },
+    "ORCL": {
+      "tier": "core",
+      "sector": "Information Technology",
+      "themes": [
+        "ai",
+        "cloud_infrastructure",
+        "data_centers"
+      ],
+      "currency": "USD"
+    },
+    "SPCX": {
+      "tier": "swing",
+      "sector": "Industrials",
+      "themes": [
+        "space_tech"
+      ],
+      "currency": "USD"
+    },
+    "GOOG": {
+      "tier": "core",
+      "sector": "Communication Services",
+      "themes": [
+        "ai",
+        "cloud_infrastructure"
+      ],
+      "currency": "USD"
+    },
+    "GOOGL": {
+      "tier": "core",
+      "sector": "Communication Services",
+      "themes": [
+        "ai",
+        "cloud_infrastructure"
+      ],
+      "currency": "USD"
+    },
+    "MU": {
+      "tier": "swing",
+      "sector": "Information Technology",
+      "themes": [
+        "ai",
+        "semiconductors",
+        "data_centers"
+      ],
+      "currency": "USD"
+    },
+    "ASML": {
+      "tier": "core",
+      "sector": "Information Technology",
+      "themes": [
+        "semiconductors"
+      ],
+      "currency": "USD"
+    },
+    "CRM": {
+      "tier": "core",
+      "sector": "Information Technology",
+      "themes": [
+        "cloud_infrastructure",
+        "ai"
+      ],
+      "currency": "USD"
+    },
+    "TSM": {
+      "tier": "core",
+      "sector": "Information Technology",
+      "themes": [
+        "ai",
+        "semiconductors"
+      ],
+      "currency": "USD"
+    },
+    "TSLA": {
+      "tier": "swing",
+      "sector": "Consumer Discretionary",
+      "themes": [
+        "ev",
+        "ai"
+      ],
+      "currency": "USD"
+    },
+    "LI": {
+      "tier": "swing",
+      "sector": "Consumer Discretionary",
+      "themes": [
+        "ev",
+        "china_adr"
+      ],
+      "currency": "USD"
+    },
+    "XPEV": {
+      "tier": "swing",
+      "sector": "Consumer Discretionary",
+      "themes": [
+        "ev",
+        "china_adr"
+      ],
+      "currency": "USD"
+    },
+    "ANET": {
+      "tier": "core",
+      "sector": "Information Technology",
+      "themes": [
+        "ai",
+        "cloud_infrastructure",
+        "data_centers"
+      ],
+      "currency": "USD"
+    },
+    "SNPS": {
+      "tier": "core",
+      "sector": "Information Technology",
+      "themes": [
+        "semiconductors",
+        "ai"
+      ],
+      "currency": "USD"
+    },
+    "NIO": {
+      "tier": "swing",
+      "sector": "Consumer Discretionary",
+      "themes": [
+        "ev",
+        "china_adr"
+      ],
+      "currency": "USD"
+    },
+    "CEG": {
+      "tier": "swing",
+      "sector": "Utilities",
+      "themes": [
+        "ai",
+        "data_centers"
+      ],
+      "currency": "USD"
+    },
+    "VRT": {
+      "tier": "swing",
+      "sector": "Industrials",
+      "themes": [
+        "ai",
+        "data_centers"
+      ],
+      "currency": "USD"
+    },
+    "SPY": {
+      "tier": "etf",
+      "sector": "Broad Market ETF",
+      "themes": [
+        "us_large_cap"
+      ],
+      "currency": "USD"
+    },
+    "VOO": {
+      "tier": "etf",
+      "sector": "Broad Market ETF",
+      "themes": [
+        "us_large_cap"
+      ],
+      "currency": "USD"
+    },
+    "VTI": {
+      "tier": "etf",
+      "sector": "Broad Market ETF",
+      "themes": [
+        "us_total_market"
+      ],
+      "currency": "USD"
+    },
+    "SCHD": {
+      "tier": "etf",
+      "sector": "Broad Market ETF",
+      "themes": [
+        "us_dividend_value"
+      ],
+      "currency": "USD"
+    },
+    "QQQ": {
+      "tier": "etf",
+      "sector": "Broad Market ETF",
+      "themes": [
+        "ai",
+        "cloud_infrastructure",
+        "semiconductors"
+      ],
+      "currency": "USD"
+    },
+    "JPM": {
+      "tier": "swing",
+      "sector": "Financials",
+      "themes": [
+        "us_banks"
+      ],
+      "currency": "USD"
+    },
+    "V": {
+      "tier": "core",
+      "sector": "Financials",
+      "themes": [
+        "payments"
+      ],
+      "currency": "USD"
+    },
+    "MA": {
+      "tier": "core",
+      "sector": "Financials",
+      "themes": [
+        "payments"
+      ],
+      "currency": "USD"
+    },
+    "LLY": {
+      "tier": "core",
+      "sector": "Health Care",
+      "themes": [
+        "pharma_glp1"
+      ],
+      "currency": "USD"
+    },
+    "UNH": {
+      "tier": "core",
+      "sector": "Health Care",
+      "themes": [
+        "managed_care"
+      ],
+      "currency": "USD"
+    },
+    "ABBV": {
+      "tier": "core",
+      "sector": "Health Care",
+      "themes": [
+        "biopharma"
+      ],
+      "currency": "USD"
+    },
+    "MRK": {
+      "tier": "core",
+      "sector": "Health Care",
+      "themes": [
+        "biopharma"
+      ],
+      "currency": "USD"
+    },
+    "JNJ": {
+      "tier": "core",
+      "sector": "Health Care",
+      "themes": [
+        "pharma_medtech"
+      ],
+      "currency": "USD"
+    },
+    "MDT": {
+      "tier": "core",
+      "sector": "Health Care",
+      "themes": [
+        "medtech"
+      ],
+      "currency": "USD"
+    },
+    "COST": {
+      "tier": "core",
+      "sector": "Consumer Staples",
+      "themes": [
+        "retail_membership"
+      ],
+      "currency": "USD"
+    },
+    "HD": {
+      "tier": "core",
+      "sector": "Consumer Discretionary",
+      "themes": [
+        "home_improvement"
+      ],
+      "currency": "USD"
+    },
+    "KO": {
+      "tier": "core",
+      "sector": "Consumer Staples",
+      "themes": [
+        "beverages"
+      ],
+      "currency": "USD"
+    },
+    "PEP": {
+      "tier": "core",
+      "sector": "Consumer Staples",
+      "themes": [
+        "beverages_snacks"
+      ],
+      "currency": "USD"
+    },
+    "CVX": {
+      "tier": "swing",
+      "sector": "Energy",
+      "themes": [
+        "energy"
+      ],
+      "currency": "USD"
+    },
+    "PG": {
+      "tier": "core",
+      "sector": "Consumer Staples",
+      "themes": [
+        "consumer_defensive"
+      ],
+      "currency": "USD"
+    },
+    "WMT": {
+      "tier": "core",
+      "sector": "Consumer Staples",
+      "themes": [
+        "retail"
+      ],
+      "currency": "USD"
+    },
+    "XOM": {
+      "tier": "swing",
+      "sector": "Energy",
+      "themes": [
+        "energy"
+      ],
+      "currency": "USD"
+    },
+    "CAT": {
+      "tier": "swing",
+      "sector": "Industrials",
+      "themes": [
+        "industrial_capex"
+      ],
+      "currency": "USD"
+    },
+    "LIN": {
+      "tier": "core",
+      "sector": "Materials",
+      "themes": [
+        "industrial_gases"
+      ],
+      "currency": "USD"
+    }
+  },
+  "etf_lookthrough": {}
+}
