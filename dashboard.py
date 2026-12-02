@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Portfolio Performance, Risk, Stress-Test & Concentration Dashboard generator (v3.1)."""
+"""Portfolio Performance, Risk, Stress-Test & Concentration Dashboard generator (v3.2)."""
 
 import argparse
 from datetime import date
@@ -188,7 +188,7 @@ def build_dashboard_report(
 
     total_idr = convert_currency(alloc["total_portfolio_usd"], "USD", "IDR", usd_to_idr_rate)
     return {
-        "version": config.get("version", "3.1"),
+        "version": config.get("version", "3.2"),
         "summary": {
             "total_portfolio_usd": alloc["total_portfolio_usd"],
             "total_portfolio_idr": round(total_idr, 0),
@@ -219,6 +219,8 @@ def build_dashboard_report(
         "correlation": corr_report,
         "swing_expectancy": swing_stats,
         "benchmarks": benchmarks,
+        "tax_profile": config.get("tax_profile", {}),
+        "deposit_routing": config.get("deposit_routing", {}),
         "execution_safety_mode": config.get("execution_safety", {}).get("default_mode", "READ_ONLY"),
         "pluang_structural_notes": [
             "US stocks on Pluang use PALN derivative contracts (PT PG Berjangka -> KBI -> Alpaca): no shareholder voting rights; 15% dividend WHT.",
@@ -236,9 +238,16 @@ def format_dashboard_telegram(report: dict[str, Any]) -> str:
     tech = alloc["correlated_tech_theme_cluster"]
     st = report["stress_tests"]["scenarios"]
 
+    tier_guide = alloc.get("capital_tier_guidance", {})
+    tier_str = (
+        f"{alloc['position_count']} vs {tier_guide['min_positions']}-{tier_guide['max_positions']} ({tier_guide['tier_label']})"
+        if tier_guide
+        else str(alloc["position_count"])
+    )
     lines = [
-        f"📊 **Portfolio Dashboard (v{report.get('version', '3.1')})**",
+        f"📊 **Portfolio Dashboard (v{report.get('version', '3.2')})**",
         f"• **Total Value:** ${s['total_portfolio_usd']:,.2f} (Rp{s['total_portfolio_idr']:,.0f} @ {report['fx']['usd_to_idr_rate']:,.0f})",
+        f"• **Positions:** {tier_str}",
         f"• **Cash:** ${s['cash_balance_usd']:,.2f} ({alloc['allocation_pcts']['cash']}% vs target {alloc['allocation_status']['cash']['target_pct']}%)",
     ]
     if s["unrealized_pnl_usd"] is not None:
@@ -273,7 +282,7 @@ def format_dashboard_telegram(report: dict[str, Any]) -> str:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Inspect v3.1 Portfolio Dashboard from latest snapshot.")
+    parser = argparse.ArgumentParser(description="Inspect v3.2 Portfolio Dashboard from latest snapshot.")
     parser.add_argument("--json", action="store_true", help="Output raw JSON report.")
     args = parser.parse_args()
 

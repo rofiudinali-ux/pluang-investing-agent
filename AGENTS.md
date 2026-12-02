@@ -1,11 +1,11 @@
-# AGENTS.md — Universal Agent Instructions (v3.1)
+# AGENTS.md — Universal Agent Instructions (v3.2)
 
-This repository implements the **Pluang Long-Term Wealth Compounding & Execution-Safe Portfolio System (v3.1)**.
+This repository implements the **Pluang Long-Term Wealth Compounding & Execution-Safe Portfolio System (v3.2)**.
 **Antigravity**, **OpenAI Codex CLI**, **OpenCode**, **Cursor**, **Windsurf**, **Cline**, **Gemini CLI**, and any MCP-capable agent operating in this workspace MUST read and follow [GEMINI.md](./GEMINI.md) as the authoritative policy specification.
 
 ## 1. Mandatory Startup Context
 Before analyzing stocks, auditing allocations, or recommending trades, load:
-1. `./GEMINI.md` — Master v3.1 policy, Pluang (`PALN` / `IDX`) contractual constraints, 11-section reporting template, and real-money execution safety rules.
+1. `./GEMINI.md` — Master v3.2 policy, capital-size position tiers, Indonesian tax hurdles, valuation-aware overweight/deposit routing, Pluang (`PALN` / `IDX`) constraints, MCP warm-up discipline, and execution safety rules.
 2. `~/.config/pluang-agent/portfolio_config.json` (fall back to `./portfolio_config.example.json` if missing — validate via `python3 config_v3.py`).
 3. `~/.config/pluang-agent/watchlist.json`, `~/.config/pluang-agent/swing_journal.json`, and `~/.config/pluang-agent/portfolio_snapshots.json` (when present).
 

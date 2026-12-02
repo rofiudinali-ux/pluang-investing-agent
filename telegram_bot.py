@@ -18,10 +18,12 @@ WATCHLIST_PATH = CONFIG_DIR / "watchlist.json"
 OFFSET_PATH = CONFIG_DIR / "telegram_offset.txt"
 WORKSPACE_DIR = Path(__file__).resolve().parent
 AGY_BIN = shutil.which("agy") or str(Path.home() / ".local" / "bin" / "agy")
-AGY_MODEL = os.environ.get("AGY_MODEL", "gemini-3.8-flash-medium")
+AGY_MODEL_FAST = os.environ.get("AGY_MODEL_FAST", os.environ.get("AGY_MODEL", "gemini-4-hydrogen-medium"))
+AGY_MODEL_DEEP = os.environ.get("AGY_MODEL_DEEP", os.environ.get("AGY_MODEL", "gemini-4-neon-medium"))
+DEEP_COMMANDS = {"/audit", "/review", "/check"}
 GEMINI_MD = WORKSPACE_DIR / "GEMINI.md"
 
-WORK_QUEUE: queue.Queue[tuple[str, str, str]] = queue.Queue()
+WORK_QUEUE: queue.Queue[tuple[str, str, str, str]] = queue.Queue()
 IS_BUSY = threading.Event()
 
 
@@ -166,8 +168,9 @@ def build_agy_prompt(text: str) -> tuple[str, str]:
     arg = parts[1].upper() if len(parts) > 1 else ""
 
     guardrail = (
-        f"TELEGRAM READ-ONLY QUERY: Follow {GEMINI_MD} (v3.1) and configurable limits in ~/.config/pluang-agent/portfolio_config.json. "
+        f"TELEGRAM READ-ONLY QUERY: Follow {GEMINI_MD} (v3.2) and configurable limits in ~/.config/pluang-agent/portfolio_config.json. "
         "NEVER call any *_place_* or *_cancel_* order tools, and NEVER fabricate missing metrics (explicitly separate Verified Data, Estimates, Calculations, Assumptions, Missing Data). "
+        "Always run 1 single lightweight Pluang read first before batching calls; if Pluang returns 403/OAuth error, use last snapshot + Yahoo/SEC/IDX in degraded mode. "
         "Be fast: avoid calling us_stocks_get_fundamentals across all holdings in a loop.\n"
         "TELEGRAM MOBILE FORMATTING RULES (CRITICAL — auto-converted from Markdown to Telegram HTML):\n"
         "- Start with a crisp emoji header (e.g., 💼 **Portfolio Snapshot**) and a 1-line bottom-line takeaway.\n"
@@ -194,13 +197,13 @@ def build_agy_prompt(text: str) -> tuple[str, str]:
         task = (
             f"Pull live Pluang portfolio_get_holdings(category='all', limit=50) and portfolio_get_buying_power(asset_class='us_stocks'), and inspect `python3 {WORKSPACE_DIR / 'dashboard.py'} --json` for v3.0 config caps. "
             "Do NOT loop fundamentals on all stocks. "
-            f"Audit cleanly vs {GEMINI_MD} (v3.1) with ✅/⚠️/❌ status sections: "
-            "Strategic Allocation vs Ranges (Core 70-90%, Swing 5-15%, Cash 3-15%, ETFs disabled, non-forced), Sector (35%) & Correlated AI/Semi/Cloud/DataCenter Theme (30-35%), Position Caps (>12% Core, >15% Trim, >5% Swing, GOOG+GOOGL combined), Micro-positions (<1.5%), and Top 1-2 Priorities."
+            f"Audit cleanly vs {GEMINI_MD} (v3.2) with ✅/⚠️/❌ status sections: "
+            "Strategic Allocation vs Ranges (Core 70-90%, Swing 5-15%, Cash 3-15%, ETFs disabled, non-forced), Capital-Size Position Tiers & 90-Day Micro Rule (<1.5%), Sector (35%) & Correlated AI/Semi/Cloud/DataCenter Theme (30-35%), Position Caps (>12% Core, >15% Valuation-Aware Trim, >5% Swing, GOOG+GOOGL combined), and Top 1-2 Priorities."
         )
     elif cmd == "/review":
         label = "/review"
         task = (
-            f"Run a v3.1 Quarterly Investment & Strategy Review summary: inspect `python3 {WORKSPACE_DIR / 'dashboard.py'} --json`, live Pluang holdings/buying power, and Top-3 holdings earnings/Form 4 status. "
+            f"Run a v3.2 Quarterly Investment & Strategy Review summary: inspect `python3 {WORKSPACE_DIR / 'dashboard.py'} --json`, live Pluang holdings/buying power, and Top-3 holdings earnings/Form 4 status. "
             "Cover fundamentals/thesis health (any 2-quarter deterioration flags), concentration/theme risk, swing expectancy journal readiness (50-100 trade gate), and benchmark data gaps."
         )
     elif cmd == "/price":
@@ -213,8 +216,8 @@ def build_agy_prompt(text: str) -> tuple[str, str]:
             return "", ""
         label = f"/check {arg}"
         task = (
-            f"Evaluate {arg} under {GEMINI_MD} (v3.1) using Pluang us_stocks_get_position + us_stocks_get_price + us_stocks_get_fundamentals, Yahoo Finance get_ticker_info (quality/ROIC/margins/FCF/valuation/50-200D SMAs/earnings), and SEC EDGAR Form 4 (analyze_form4_transactions 90d) + get_key_metrics. "
-            "Present a compact mobile version of the 11-section v3.0 output (Summary, Business Quality tier, Financial Health, Multi-Method Valuation tier, 5-Yr Bear/Base/Bull + assumptions, Technicals, Earnings/Form 4, Portfolio Impact, Risk-based Position Sizing if Swing, Risks, and Final Decision from STRONG BUY/BUY/ACCUMULATE/HOLD/WATCHLIST/TRIM/SELL — NEVER output STRONG BUY if critical data is missing)."
+            f"Evaluate {arg} under {GEMINI_MD} (v3.2) using Pluang us_stocks_get_position + us_stocks_get_price + us_stocks_get_fundamentals, Yahoo Finance get_ticker_info (quality/ROIC/margins/FCF/valuation/50-200D SMAs/earnings), and SEC EDGAR Form 4 (analyze_form4_transactions 90d) + get_key_metrics. "
+            "Present a compact mobile version of the 11-section v3.2 output (Summary, Business Quality tier, Financial Health, Multi-Method Valuation tier, 5-Yr Bear/Base/Bull + assumptions, Technicals, Earnings/Form 4, Portfolio Impact, Risk-based Position Sizing if Swing, Risks, and Final Decision from STRONG BUY/BUY/ACCUMULATE/HOLD/WATCHLIST/TRIM/SELL — NEVER output STRONG BUY if critical data is missing)."
         )
     else:
         label = "query"
@@ -223,7 +226,13 @@ def build_agy_prompt(text: str) -> tuple[str, str]:
     return label, f"{guardrail}\n\nTask: {task}"
 
 
-def run_agy(token: str, chat_id: str, prompt: str) -> str:
+def select_model_for_text(text: str) -> str:
+    parts = text.strip().split()
+    cmd = parts[0].lower().split("@")[0] if parts else ""
+    return AGY_MODEL_DEEP if cmd in DEEP_COMMANDS else AGY_MODEL_FAST
+
+
+def run_agy(token: str, chat_id: str, prompt: str, model: str = AGY_MODEL_FAST) -> str:
     stop_typing = threading.Event()
 
     def keep_typing() -> None:
@@ -240,7 +249,7 @@ def run_agy(token: str, chat_id: str, prompt: str) -> str:
         env = os.environ.copy()
         env["PATH"] = f"{Path.home() / '.local' / 'bin'}:{Path.home() / '.gemini' / 'antigravity-cli' / 'bin'}:{env.get('PATH', '')}"
         res = subprocess.run(
-            [AGY_BIN, "-p", prompt, "--model", AGY_MODEL, "--output-format", "text", "--print-timeout", "180s"],
+            [AGY_BIN, "-p", prompt, "--model", model, "--output-format", "text", "--print-timeout", "180s"],
             cwd=str(WORKSPACE_DIR),
             env=env,
             capture_output=True,
@@ -259,10 +268,10 @@ def run_agy(token: str, chat_id: str, prompt: str) -> str:
 
 def worker_loop(token: str) -> None:
     while True:
-        chat_id, label, prompt = WORK_QUEUE.get()
+        chat_id, label, prompt, model = WORK_QUEUE.get()
         IS_BUSY.set()
         try:
-            reply = run_agy(token, chat_id, prompt)
+            reply = run_agy(token, chat_id, prompt, model=model)
             send_text(token, chat_id, reply)
         except Exception as err:
             print(f"Worker error on {label}: {err}", file=sys.stderr, flush=True)
@@ -307,11 +316,12 @@ def process_message(token: str, allowed_chat_id: str, msg: dict) -> None:
         send_text(token, chat_id, "Usage: /price <TICKER> or /check <TICKER>")
         return
 
+    model = select_model_for_text(text)
     if IS_BUSY.is_set() or not WORK_QUEUE.empty():
         send_text(token, chat_id, f"⏳ Queued {label} behind your active query...")
     else:
         send_text(token, chat_id, f"⏳ Running {label}...")
-    WORK_QUEUE.put((chat_id, label, prompt))
+    WORK_QUEUE.put((chat_id, label, prompt, model))
 
 
 def load_offset() -> int:

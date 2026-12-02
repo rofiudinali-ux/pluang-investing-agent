@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Core portfolio allocation, concentration, Pluang cost, sizing, stress-test, and safety engine (v3.1)."""
+"""Core portfolio allocation, concentration, Pluang cost, sizing, stress-test, and safety engine (v3.2)."""
 
 from dataclasses import dataclass, field
 from datetime import date, timedelta
@@ -118,6 +118,34 @@ def _classify_geography(currency: str, themes: set[str] | list[str]) -> str:
     if str(currency).upper().strip() == "IDR":
         return "Indonesia (IDX)"
     return "United States"
+
+
+def get_effective_position_tier(total_portfolio_usd: float, cfg: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Resolve capital-scaled target position range and minimum entry guidance from config."""
+    caps = (cfg or DEFAULT_CONFIG).get("position_caps", DEFAULT_CONFIG["position_caps"])
+    tiers = caps.get("capital_position_tiers", DEFAULT_CONFIG["position_caps"]["capital_position_tiers"])
+    for tier in tiers:
+        max_val = tier.get("max_portfolio_usd")
+        if max_val is None or total_portfolio_usd < float(max_val):
+            label = f"<{float(max_val):,.0f} USD" if max_val is not None else ">25,000 USD"
+            if max_val == 5000.0:
+                label = "<$5,000"
+            elif max_val == 25000.0:
+                label = "$5,000-$25,000"
+            elif max_val is None:
+                label = ">$25,000"
+            return {
+                "tier_label": label,
+                "min_positions": int(tier["min_positions"]),
+                "max_positions": int(tier["max_positions"]),
+                "min_new_core_usd": float(tier.get("min_new_core_usd", 50.0)),
+            }
+    return {
+        "tier_label": "default",
+        "min_positions": int(caps.get("target_positions_min", 15)),
+        "max_positions": int(caps.get("target_positions_max", 25)),
+        "min_new_core_usd": 50.0,
+    }
 
 
 def analyze_portfolio_allocation(
@@ -255,6 +283,9 @@ def analyze_portfolio_allocation(
     soft_buf = float(alloc_ctrl.get("soft_warning_buffer_pct", 1.5))
     sector_soft_buf = float(alloc_ctrl.get("sector_soft_warning_buffer_pct", 5.0))
     trim_buffer = float(alloc_ctrl.get("trim_trigger_buffer_pct", caps.get("overweight_trim_buffer_pct", 3.0)))
+    trim_val_aware = bool(alloc_ctrl.get("trim_requires_overvaluation_or_impairment", True))
+    micro_review_days = int(caps.get("micro_position_review_days", 90))
+    cap_tier = get_effective_position_tier(total_portfolio_usd, cfg)
     tier_cap_map = {
         "etf": float(caps["etf_max_pct"]),
         "core": float(caps["core_max_pct"]),
@@ -262,6 +293,10 @@ def analyze_portfolio_allocation(
     }
 
     sorted_positions = sorted(combined_positions.values(), key=lambda x: x["weight_pct"], reverse=True)
+    if len(sorted_positions) > cap_tier["max_positions"]:
+        soft_warnings.append(
+            f"Position count ({len(sorted_positions)}) exceeds capital-tier target ({cap_tier['min_positions']}-{cap_tier['max_positions']} for {cap_tier['tier_label']})"
+        )
     for pos in sorted_positions:
         cap = tier_cap_map[pos["tier"]]
         wt = pos["weight_pct"]
@@ -272,6 +307,13 @@ def analyze_portfolio_allocation(
             cap_warnings.append(msg)
             if hard_block:
                 hard_purchase_blocks.append(f"{msg}: new buys blocked")
+            needs_trim = wt > (cap + trim_buffer)
+            if needs_trim and trim_val_aware:
+                trim_guidance = "Dilute via new deposits first if undervalued/fairly valued; trim 25-50% only if overvalued or thesis impaired"
+            elif needs_trim:
+                trim_guidance = "Trim 25-50% recommended above cap+trim buffer"
+            else:
+                trim_guidance = "Monitor concentration above tier cap"
             position_breaches.append(
                 {
                     "symbol": pos["symbol"],
@@ -280,11 +322,20 @@ def analyze_portfolio_allocation(
                     "weight_pct": round(wt, 2),
                     "cap_pct": cap,
                     "trim_trigger_pct": round(cap + trim_buffer, 2),
-                    "trim_action_needed": wt > (cap + trim_buffer),
+                    "trim_action_needed": needs_trim,
+                    "trim_guidance": trim_guidance,
                 }
             )
         if 0 < wt < float(caps["micro_position_pct"]):
-            micro_positions.append({"symbol": pos["symbol"], "weight_pct": round(wt, 2), "value_usd": round(pos["value_usd"], 2)})
+            micro_positions.append(
+                {
+                    "symbol": pos["symbol"],
+                    "weight_pct": round(wt, 2),
+                    "value_usd": round(pos["value_usd"], 2),
+                    "review_window_days": micro_review_days,
+                    "action_guidance": f"Promote to >=3-5% on conviction or exit cleanly within {micro_review_days} days",
+                }
+            )
 
     sector_max = float(caps["sector_max_pct"])
     sector_breaches = {k: round(v, 2) for k, v in sector_totals.items() if v > sector_max}
@@ -353,6 +404,8 @@ def analyze_portfolio_allocation(
         "cash_usd": round(cash_usd, 2),
         "position_count": len(sorted_positions),
         "target_position_range": [caps["target_positions_min"], caps["target_positions_max"]],
+        "effective_position_range": [cap_tier["min_positions"], cap_tier["max_positions"]],
+        "capital_tier_guidance": cap_tier,
         "allocation_pcts": allocation_pcts,
         "reconciled_sum_pct": reconciled_sum,
         "allocation_status": allocation_status,
@@ -634,6 +687,7 @@ class SwingTradePlan:
     min_liquidity_usd: float = 5_000_000.0
     market: str = "US"
     uses_idr_conversion: bool = False
+    beta: float | None = None
 
 
 def calculate_swing_position_size(plan: SwingTradePlan, cfg: dict[str, Any]) -> dict[str, Any]:
@@ -710,7 +764,12 @@ def calculate_swing_position_size(plan: SwingTradePlan, cfg: dict[str, Any]) -> 
     rr_after_pluang_est = max(0.0, raw_reward_t1 - max(friction_per_share, eff_pluang_per_share)) / pluang_denom
     rr_gross_t2 = ((plan.target_2 - plan.entry_price) / raw_stop_dist) if plan.target_2 is not None else None
 
-    min_rr = float(risk_cfg["min_reward_to_risk"])
+    market_key = plan.market.upper().strip()
+    min_rr = (
+        float(risk_cfg.get("min_reward_to_risk_us", risk_cfg["min_reward_to_risk"]))
+        if market_key == "US"
+        else float(risk_cfg.get("min_reward_to_risk_idx", risk_cfg["min_reward_to_risk"]))
+    )
     passes_rr = rr_net_t1 >= min_rr and rr_after_pluang_est >= min_rr
 
     shares_rounded = round(final_shares, 6)
@@ -725,10 +784,20 @@ def calculate_swing_position_size(plan: SwingTradePlan, cfg: dict[str, Any]) -> 
         warnings.append("Invalidation level is tighter (higher) than stop_loss")
     if capped_by_position_limit:
         warnings.append(f"Position size capped at {caps['swing_max_pct']}% single-swing limit")
-    if is_fractional and plan.market.upper().strip() == "US":
+    if is_fractional and market_key == "US":
         warnings.append(
             "Fractional US shares cannot use GOOD_TILL_CANCEL stops/OCO on Pluang; protective stop expires daily or requires watchlist monitoring."
         )
+        frac_max_risk = float(risk_cfg.get("fractional_us_swing_max_risk_pct", 0.25))
+        frac_max_beta = float(risk_cfg.get("fractional_us_swing_max_beta", 1.0))
+        if planned_loss_pct > frac_max_risk + 1e-6:
+            warnings.append(
+                f"Fractional US swing planned loss ({planned_loss_pct:.2f}%) exceeds {frac_max_risk}% manual-stop cap; use >=1 whole share for broker GTC protection."
+            )
+        if plan.beta is not None and plan.beta > frac_max_beta:
+            warnings.append(
+                f"Fractional US swing beta ({plan.beta:.2f}) exceeds {frac_max_beta:.2f} volatility limit for manual stops."
+            )
     if plan.avg_daily_volume_usd is None:
         warnings.append("Average daily dollar volume missing; liquidity unverified")
     elif plan.avg_daily_volume_usd < plan.min_liquidity_usd:
@@ -757,6 +826,7 @@ def calculate_swing_position_size(plan: SwingTradePlan, cfg: dict[str, Any]) -> 
         "reward_to_risk_net_t1": round(rr_net_t1, 2),
         "reward_to_risk_after_pluang_est_t1": round(rr_after_pluang_est, 2),
         "reward_to_risk_gross_t2": round(rr_gross_t2, 2) if rr_gross_t2 is not None else None,
+        "required_min_rr": round(min_rr, 2),
         "passes_min_rr": passes_rr,
         "capped_by_position_limit": capped_by_position_limit,
         "friction_pct_assumed": round(total_friction_pct, 3),

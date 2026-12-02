@@ -478,6 +478,74 @@ class TestPortfolioRiskStressCostsAndResearch(unittest.TestCase):
             self.assertEqual(set(r_res["restored"]), {"portfolio_config.json", "watchlist.json"})
             self.assertTrue((rest / "watchlist.json").exists())
 
+    def test_v32_capital_position_tiers_and_micro_position_guidance(self) -> None:
+        from portfolio_engine import analyze_portfolio_allocation, get_effective_position_tier
+
+        self.assertEqual(get_effective_position_tier(838.0, self.cfg)["tier_label"], "<$5,000")
+        self.assertEqual(get_effective_position_tier(838.0, self.cfg)["max_positions"], 10)
+        self.assertEqual(get_effective_position_tier(10000.0, self.cfg)["max_positions"], 16)
+        self.assertEqual(get_effective_position_tier(50000.0, self.cfg)["max_positions"], 25)
+
+        holdings = [
+            {"symbol": "GOOG", "value_usd": 200.0},
+            {"symbol": "NVDA", "value_usd": 140.0},
+            {"symbol": "ASML", "value_usd": 120.0},
+            {"symbol": "AVGO", "value_usd": 100.0},
+            {"symbol": "CRM", "value_usd": 90.0},
+            {"symbol": "TSM", "value_usd": 80.0},
+            {"symbol": "V", "value_usd": 60.0},
+            {"symbol": "JPM", "value_usd": 50.0},
+            {"symbol": "MDT", "value_usd": 45.0},
+            {"symbol": "CVX", "value_usd": 40.0},
+            {"symbol": "NIO", "value_usd": 10.0},
+        ]
+        res = analyze_portfolio_allocation(holdings, cash_usd=65.0, cfg=self.cfg)
+        self.assertEqual(res["effective_position_range"], [6, 10])
+        self.assertTrue(any("exceeds capital-tier target" in w for w in res["threshold_controls"]["soft_warnings"]))
+        self.assertEqual(res["micro_positions"][0]["review_window_days"], 90)
+        self.assertIn("Promote", res["micro_positions"][0]["action_guidance"])
+        goog_breach = [b for b in res["position_breaches"] if b["symbol"] == "GOOG"][0]
+        self.assertTrue(goog_breach["trim_action_needed"])
+        self.assertIn("Dilute via new deposits first", goog_breach["trim_guidance"])
+
+    def test_v32_market_aware_rr_and_fractional_swing_guards(self) -> None:
+        from portfolio_engine import SwingTradePlan, calculate_swing_position_size
+
+        # 2.2R gross/net fails US 2.5x hurdle but passes IDX 2.0x hurdle
+        us_plan = SwingTradePlan(
+            symbol="XOM",
+            portfolio_value_usd=1000.0,
+            entry_price=100.0,
+            stop_loss=90.0,
+            invalidation_level=88.0,
+            target_1=122.0,
+            trade_type="normal",
+            market="US",
+            beta=1.35,
+            avg_daily_volume_usd=100_000_000.0,
+        )
+        us_res = calculate_swing_position_size(us_plan, self.cfg)
+        self.assertEqual(us_res["required_min_rr"], 2.5)
+        self.assertFalse(us_res["passes_min_rr"])
+        self.assertTrue(us_res["is_fractional"])
+        self.assertTrue(any("manual-stop cap" in w for w in us_res["warnings"]))
+        self.assertTrue(any("volatility limit" in w for w in us_res["warnings"]))
+
+        idx_plan = SwingTradePlan(
+            symbol="BBCA",
+            portfolio_value_usd=20000.0,
+            entry_price=10.0,
+            stop_loss=9.0,
+            invalidation_level=8.8,
+            target_1=12.2,
+            trade_type="normal",
+            market="IDX",
+            avg_daily_volume_usd=50_000_000.0,
+        )
+        idx_res = calculate_swing_position_size(idx_plan, self.cfg)
+        self.assertEqual(idx_res["required_min_rr"], 2.0)
+        self.assertTrue(idx_res["passes_min_rr"])
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -146,7 +146,7 @@ class TestSwingSizingAndRiskLimits(unittest.TestCase):
             entry_price=100.0,
             stop_loss=90.0,
             invalidation_level=89.0,
-            target_1=125.0,
+            target_1=128.0,
             target_2=140.0,
             trade_type="normal",
             avg_daily_volume_usd=500_000_000.0,
@@ -155,7 +155,8 @@ class TestSwingSizingAndRiskLimits(unittest.TestCase):
         self.assertEqual(res["planned_loss_usd"], 100.0)
         self.assertEqual(res["shares"], 10.0)
         self.assertEqual(res["position_size_usd"], 1000.0)
-        self.assertEqual(res["reward_to_risk_net_t1"], 2.5)
+        self.assertEqual(res["reward_to_risk_net_t1"], 2.8)
+        self.assertEqual(res["required_min_rr"], 2.5)
         self.assertTrue(res["passes_min_rr"])
 
     def test_speculative_cap_and_5pct_position_cap(self) -> None:
@@ -330,9 +331,9 @@ class TestBlackoutJournalSafetyAndFormatting(unittest.TestCase):
             journal_data={"open_trades": [], "closed_trades": []},
         )
         txt = format_dashboard_telegram(rep)
-        self.assertIn("Portfolio Dashboard (v3.1)", txt)
+        self.assertIn("Portfolio Dashboard (v3.2)", txt)
         html_out = markdown_to_telegram_html(txt)
-        self.assertIn("<b>Portfolio Dashboard (v3.1)</b>", html_out)
+        self.assertIn("<b>Portfolio Dashboard (v3.2)</b>", html_out)
 
         merged, auto_c, man_c = merge_auto_triggers(
             [{"symbol": "AAPL", "condition": "below", "price": 200.0, "source": "manual"}],

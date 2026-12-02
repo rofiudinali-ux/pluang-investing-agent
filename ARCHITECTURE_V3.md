@@ -1,10 +1,10 @@
-# Pluang Long-Term Wealth Compounding & Disciplined Trading System (v3.1)
+# Pluang Long-Term Wealth Compounding & Disciplined Trading System (v3.2)
 
 ## Overview
-`v3.1` refines `v3.0` into an execution-safe, stress-tested, provenance-enforced wealth compounding architecture (`80%` Core / `0%` ETFs disabled / `10%` Swing / `10%` Cash) integrated with Pluang (`PALN` US & IDX constraints), SEC EDGAR, Yahoo Finance, Alpha Vantage, `fzn0x/idx` (IDX screening/financials/news/KSEI mirror), deterministic Python safety modules, and two-way Telegram notifications.
+`v3.2` refines `v3.1` with capital-size position tiers, Indonesian tax-aware US/IDX swing R:R hurdles, valuation-aware overweight & new-deposit (`DCA`) routing, fractional US swing guardrails, and Pluang MCP warm-up/degraded-mode resilience atop an execution-safe, stress-tested compounding core (`80%` Core / `0%` ETFs disabled / `10%` Swing / `10%` Cash).
 
 ## Modules
-- [GEMINI.md](file:///root/pluang-agent/GEMINI.md) — Consolidated `v3.1` Investment Policy, Layered Capital Controls, Pluang Product Rules, Execution State Machine, Data Provenance, and 11-Section Output Rules.
+- [GEMINI.md](file:///root/pluang-agent/GEMINI.md) — Consolidated `v3.2` Investment Policy, Layered Capital Controls, Indonesian Tax Discipline, Pluang Product Rules, Execution State Machine, Data Provenance, and 11-Section Output Rules.
 - [config_v3.py](file:///root/pluang-agent/config_v3.py) & [portfolio_config.example.json](file:///root/pluang-agent/portfolio_config.example.json) — Strictly validates `~/.config/pluang-agent/portfolio_config.json` and enforces SHA-256 tamper protection (`verify_protected_limits_unchanged`) over risk & safety limits.
 - [execution_safety.py](file:///root/pluang-agent/execution_safety.py) — Deterministic 8-step order workflow (`READ_ACCOUNT -> ANALYZE -> VALIDATE -> ORDER_PREVIEW -> EXPLICIT_USER_CONFIRMATION -> SUBMIT -> VERIFY_BROKER_STATUS -> RECONCILE_PORTFOLIO`), global kill switch, `READ_ONLY`/`DRY_RUN` defaults, parameter-bound approvals, stale-quote/tolerance guards, ambiguous-timeout lock, Pluang US/IDX schema rules, reconciliation, and redacted `execution_audit.jsonl`.
 - [equity_research.py](file:///root/pluang-agent/equity_research.py) — Source provenance & staleness validator (`validate_data_provenance`), sector-aware 10-dimension scorer (`score_and_classify_stock`) with qualitative veto overrides, exact 6 watchlist classifications, 5-year scenario builder, and competing-opportunity capital ranking (`rank_competing_opportunities`).

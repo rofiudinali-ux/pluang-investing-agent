@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Configuration loader, tamper-check, and strict validator for Pluang Portfolio System v3.1."""
+"""Configuration loader, tamper-check, and strict validator for Pluang Portfolio System v3.2."""
 
 import copy
 import hashlib
@@ -22,11 +22,11 @@ PROTECTED_LIMIT_KEYS = (
 
 
 class ConfigValidationError(ValueError):
-    """Raised when portfolio configuration violates v3.1 integrity constraints."""
+    """Raised when portfolio configuration violates v3.2 integrity constraints."""
 
 
 DEFAULT_CONFIG: dict[str, Any] = {
-    "version": "3.1",
+    "version": "3.2",
     "allow_etfs": False,
     "base_currencies": ["USD", "IDR"],
     "allocation_targets": {
@@ -47,6 +47,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "hard_purchase_block_at_cap": False,
         "drift_review_pct": 5.0,
         "trim_trigger_buffer_pct": 3.0,
+        "dilute_undervalued_overweight_via_new_cash_first": True,
+        "trim_requires_overvaluation_or_impairment": True,
         "require_user_approval_for_exceptions": True,
     },
     "position_caps": {
@@ -57,15 +59,25 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "theme_target_max_pct": 30.0,
         "theme_hard_max_pct": 35.0,
         "micro_position_pct": 1.5,
+        "micro_position_review_days": 90,
         "overweight_trim_buffer_pct": 3.0,
         "target_positions_min": 15,
         "target_positions_max": 25,
+        "capital_position_tiers": [
+            {"max_portfolio_usd": 5000.0, "min_positions": 6, "max_positions": 10, "min_new_core_usd": 50.0},
+            {"max_portfolio_usd": 25000.0, "min_positions": 10, "max_positions": 16, "min_new_core_usd": 150.0},
+            {"max_portfolio_usd": None, "min_positions": 15, "max_positions": 25, "min_new_core_usd": 250.0},
+        ],
     },
     "risk_limits": {
         "swing_risk_normal_pct": 0.5,
         "swing_risk_speculative_pct": 0.25,
         "max_open_swing_risk_pct": 2.0,
         "min_reward_to_risk": 2.0,
+        "min_reward_to_risk_us": 2.5,
+        "min_reward_to_risk_idx": 2.0,
+        "fractional_us_swing_max_risk_pct": 0.25,
+        "fractional_us_swing_max_beta": 1.0,
         "min_trades_before_swing_scale": 50,
         "recommended_trades_min": 50,
         "recommended_trades_max": 100,
@@ -73,6 +85,20 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "earnings_blackout_trading_days": 5,
         "target1_scale_out_pct": 50.0,
         "portfolio_drawdown_review_pct": 15.0,
+    },
+    "tax_profile": {
+        "residency": "ID",
+        "us_realized_gains_tax_type": "progressive_pph",
+        "idx_sell_final_tax_pct": 0.1,
+        "us_dividend_wht_pct": 15.0,
+    },
+    "deposit_routing": {
+        "min_fx_batch_usd": 100.0,
+        "priority_order": [
+            "restore_cash_floor",
+            "non_correlated_core_diversifiers",
+            "underweight_core_compounders",
+        ],
     },
     "cash_regimes": {
         "attractive_opportunities": [3.0, 5.0],
@@ -306,6 +332,11 @@ def validate_config(cfg: dict[str, Any]) -> dict[str, Any]:
         raise ConfigValidationError("theme_target_max_pct cannot exceed theme_hard_max_pct")
     if int(caps.get("target_positions_min", 1)) > int(caps.get("target_positions_max", 0)):
         raise ConfigValidationError("target_positions_min cannot exceed target_positions_max")
+    if int(caps.get("micro_position_review_days", 90)) < 1:
+        raise ConfigValidationError("micro_position_review_days must be >= 1")
+    for tier in caps.get("capital_position_tiers", []):
+        if int(tier.get("min_positions", 0)) < 1 or int(tier.get("min_positions", 0)) > int(tier.get("max_positions", 0)):
+            raise ConfigValidationError(f"Invalid capital_position_tiers entry: {tier}")
 
     alloc_ctrl = cfg.get("allocation_controls", {})
     if float(alloc_ctrl.get("soft_warning_buffer_pct", 1.5)) < 0:
@@ -320,13 +351,18 @@ def validate_config(cfg: dict[str, Any]) -> dict[str, Any]:
     spec_r = float(risk.get("swing_risk_speculative_pct", -1))
     open_r = float(risk.get("max_open_swing_risk_pct", -1))
     rr = float(risk.get("min_reward_to_risk", -1))
+    rr_us = float(risk.get("min_reward_to_risk_us", rr))
+    rr_idx = float(risk.get("min_reward_to_risk_idx", rr))
+    frac_risk = float(risk.get("fractional_us_swing_max_risk_pct", spec_r))
     scale_out = float(risk.get("target1_scale_out_pct", -1))
     if not (0 < spec_r <= normal_r <= open_r <= 100):
         raise ConfigValidationError(
             f"Invalid swing risk hierarchy: spec={spec_r}, normal={normal_r}, max_open={open_r}"
         )
-    if rr < 1.0:
-        raise ConfigValidationError(f"min_reward_to_risk must be >= 1.0, got {rr}")
+    if rr < 1.0 or rr_us < 1.0 or rr_idx < 1.0:
+        raise ConfigValidationError(f"min_reward_to_risk thresholds must be >= 1.0 (got {rr}, US={rr_us}, IDX={rr_idx})")
+    if not (0 < frac_risk <= normal_r):
+        raise ConfigValidationError(f"fractional_us_swing_max_risk_pct must be in (0, {normal_r}], got {frac_risk}")
     if not (0 < scale_out <= 100):
         raise ConfigValidationError(f"target1_scale_out_pct must be in (0, 100], got {scale_out}")
     if int(risk.get("earnings_blackout_trading_days", -1)) < 0:

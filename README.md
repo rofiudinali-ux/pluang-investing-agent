@@ -1,13 +1,13 @@
 <div align="center">
 
-# 📈 Pluang Agent (v3.1)
+# 📈 Pluang Agent (v3.2)
 
 **Execution-Safe, Long-Term Wealth Compounding & Multi-Agent Portfolio System**  
 *Individual US Stocks (`PALN`) & Indonesian IDX Equities • Strict Real-Money Guardrails • Zero-Token Market Screener • Works Across Every Major AI Agent*
 
-[![Policy v3.1](https://img.shields.io/badge/Policy-v3.1_Long--Term_Compounding-0ea5e9?style=for-the-badge)](./GEMINI.md)
+[![Policy v3.2](https://img.shields.io/badge/Policy-v3.2_Long--Term_Compounding-0ea5e9?style=for-the-badge)](./GEMINI.md)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B_(Stdlib_Core)-3776AB?style=for-the-badge&logo=python&logoColor=white)](./config_v3.py)
-[![Tests](https://img.shields.io/badge/Tests-34%2F34_Passing-16a34a?style=for-the-badge)](./tests)
+[![Tests](https://img.shields.io/badge/Tests-36%2F36_Passing-16a34a?style=for-the-badge)](./tests)
 [![Execution Mode](https://img.shields.io/badge/Execution-READ__ONLY_Default-dc2626?style=for-the-badge)](./execution_safety.py)
 [![Multi-Agent](https://img.shields.io/badge/AI_Agents-Antigravity_%7C_Claude_%7C_Codex_%7C_Cursor-7c3aed?style=for-the-badge)](#multi-agent-setup-guide)
 
@@ -26,15 +26,15 @@
 
 ## 🎯 Why Pluang Agent?
 
-Most LLM trading prompts hallucinate financial numbers, ignore broker fee drag, or run unrestricted order tools. **Pluang Agent v3.1** separates **deterministic math & execution safety** (tested Python engines) from **qualitative research & orchestration** (your AI agent of choice + live MCP data).
+Most LLM trading prompts hallucinate financial numbers, ignore broker fee drag, or run unrestricted order tools. **Pluang Agent v3.2** separates **deterministic math & execution safety** (tested Python engines) from **qualitative research & orchestration** (your AI agent of choice + live MCP data).
 
 | Pillar | What It Enforces |
 | :--- | :--- |
-| **Compounding First (`80 / 0 / 10 / 10`)** | **80%** Core Quality Compounders (`70–90%`), **0%** ETFs (`allow_etfs: false`), **10%** Swing Engine (`5–15%`), **10%** Cash (`3–15%`). Never forces trades to match arbitrary weights. |
-| **Pluang-Accurate Fee & Product Rules** | Models US `PALN` (`0.30%` Regular / `0.20%` Plus + `0.05%` JFX/KBI + `11%` VAT + SEC/TAF/CAT + `0.25%` FX + VAT), no fractional `GTC` orders, and IDX direct rules (`LIMIT`-only, `100`-share lots, `DAY`/`SESSION`, `ARB/ARA`, `0.15%` buy / `0.25%` sell). |
-| **Fail-Closed Execution Safety** | `READ_ONLY` by default. Requires `ORDER_PREVIEW` -> `EXPLICIT_USER_CONFIRMATION` (exact ticker, side, qty, price, validity) -> `<= 0.5%` quote drift -> broker fill verification -> post-trade reconciliation. |
+| **Compounding First (`80 / 0 / 10 / 10`)** | **80%** Core Quality Compounders (`70–90%`), **0%** ETFs (`allow_etfs: false`), **10%** Swing Engine (`5–15%`), **10%** Cash (`3–15%`), scaled by **capital-size tiers** (`6–10` under `$5k`, `10–16` up to `$25k`, `15–25` above) + **90-day micro-position rule**. |
+| **Tax & Broker-Accurate Rules** | Models Indonesian tax asymmetry (`>= 2.5:1` net R:R on US `PALN` swaps vs `>= 2.0:1` on IDX `0.1%` final sell tax), Pluang `PALN` fees/VAT/FX, whole-share preference (`0.25%` fractional cap), and IDX rules (`LIMIT`-only, `100`-share lots, `DAY`/`SESSION`). |
+| **Fail-Closed Execution Safety** | `READ_ONLY` by default. Requires `ORDER_PREVIEW` -> `EXPLICIT_USER_CONFIRMATION` (exact ticker, side, qty, price, validity) -> `<= 0.5%` quote drift -> broker fill verification -> post-trade reconciliation + MCP warm-up discipline. |
 | **Zero-Token Wide Market Screener** | `market_screener.py` evaluates **2,200+ US stocks** + **~950 IDX stocks** (`idx`) offline/via local Python at **$0 LLM token cost**, flags **2-quarter fundamental deterioration**, and rotates a 100-stock watchlist universe. |
-| **Cross-Agent Native** | Ships with **`GEMINI.md`** (Antigravity / Gemini), **`CLAUDE.md`** (Claude Code), and **`AGENTS.md`** (Codex CLI, Cursor, Windsurf, OpenCode, Cline) so any agent enforces identical v3.1 rules. |
+| **Cross-Agent Native** | Ships with **`GEMINI.md`** (Antigravity / Gemini), **`CLAUDE.md`** (Claude Code), and **`AGENTS.md`** (Codex CLI, Cursor, Windsurf, OpenCode, Cline) so any agent enforces identical v3.2 rules. |
 
 ---
 
@@ -135,7 +135,7 @@ python3 config_v3.py
 python3 -m unittest discover -s tests -v
 python3 market_screener.py --limit 5 --deterioration
 ```
-Expected test output: **`Ran 34 tests ... OK`** (zero failures).
+Expected test output: **`Ran 36 tests ... OK`** (zero failures).
 
 ### Step 4: Initialize Your Watchlist & Cashflows (Optional Local Files)
 Starter config is auto-copied to `~/.config/pluang-agent/portfolio_config.json`. You can review or customize thresholds inside it (`allow_etfs: false`, `core_max_pct: 12.0`, `swing_max_pct: 5.0`, `pluang_tier: "regular"` or `"plus"`, etc.). Watchlist triggers can be auto-generated once holdings/snapshots exist:
@@ -147,7 +147,7 @@ python3 watchlist_sync.py
 
 ## 🤖 Multi-Agent Setup Guide
 
-This repository automatically loads its **v3.1 rules** into almost every modern AI agent:
+This repository automatically loads its **v3.2 rules** into almost every modern AI agent:
 
 | AI Agent | Auto-Loaded Rule File | MCP Config Path / CLI | Native HTTP + OAuth (`pluang`) |
 | :--- | :--- | :--- | :--- |
@@ -357,7 +357,7 @@ python3 backup_state.py --push
 
 | File | Role |
 | :--- | :--- |
-| [`GEMINI.md`](./GEMINI.md) | Master v3.1 policy & reporting specification (Single Source of Truth) |
+| [`GEMINI.md`](./GEMINI.md) | Master v3.2 policy & reporting specification (Single Source of Truth) |
 | [`AGENTS.md`](./AGENTS.md) / [`CLAUDE.md`](./CLAUDE.md) | Auto-loaded rule shims for Codex CLI, Cursor, Windsurf, Cline & Claude Code |
 | [`ARCHITECTURE_V3.md`](./ARCHITECTURE_V3.md) | Module design overview |
 | [`config_v3.py`](./config_v3.py) | Config schema validation, tamper checks & rotating screened universe sync |
@@ -372,7 +372,7 @@ python3 backup_state.py --push
 | [`watchlist_sync.py`](./watchlist_sync.py) | Auto-sync core/swing/watchlist support levels in `~/.config/pluang-agent/watchlist.json` |
 | [`telegram_bot.py`](./telegram_bot.py) / [`notify_telegram.py`](./notify_telegram.py) | Read-only 2-way Telegram assistant & mobile Final Decision notifier |
 | [`backup_state.py`](./backup_state.py) / [`bootstrap.sh`](./bootstrap.sh) | Redacted private backup/restore CLI & reproducible environment bootstrapper |
-| [`tests/`](./tests) | 34 unit & execution-safety regression tests (`test_v3_system.py`, `test_v31_safety_and_broker.py`) |
+| [`tests/`](./tests) | 36 unit & execution-safety regression tests (`test_v3_system.py`, `test_v31_safety_and_broker.py`) |
 
 ---
 

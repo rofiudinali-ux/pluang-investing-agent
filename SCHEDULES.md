@@ -1,30 +1,45 @@
-# Scheduled Daemon Tasks & Recovery Guide (v3.1)
+# Scheduled Daemon Tasks & Recovery Guide (v3.2)
 
 All 7 recurring market briefs, watchers, and reviews run as Antigravity `schedule` daemons (`IsDaemon=true`, `ExactTiming=true`).
 If you migrate to a new machine or start a fresh Antigravity session after a server restart, open `agy` in `/root/pluang-agent` and say:
 
 > *"Read `/root/pluang-agent/GEMINI.md` and `/root/pluang-agent/SCHEDULES.md`, and re-create all 7 `schedule` daemon jobs with `IsDaemon: true` and `ExactTiming: true`."*
 
+## Model Routing Policy (Google AI Pro Quota-Optimized)
+Because Antigravity `schedule` tasks wake up the active conversation on its currently selected model (no per-schedule `Model` parameter exists on `schedule`), keep this scheduled conversation's Model Selector on **`Gemini 4 Hydrogen (Medium)`** for maximum Google AI Pro quota efficiency:
+- **High-Frequency Tasks (Run directly on chat model — `Gemini 4 Hydrogen (Medium)`):**
+  - US Market Watcher (`0,30 15-19 * * 1-5`, 10x/day)
+  - IDX Pre-Market Brief (`30 1 * * 1-5`)
+  - US Pre-Market Brief #1 (`0 14 * * 1-5`)
+  - US 1-Hour Pre-Close Brief #2 (`0 20 * * 1-5`)
+- **Deep Strategic Reviews (Auto-escalate via `invoke_subagent(..., Model="pro")`):**
+  - Weekly Portfolio Scorecard (`0 2 * * 6`)
+  - Quarterly Investment & Portfolio Review (`0 3 1 1,4,7,10 *`)
+  - Annual Strategic Portfolio Review (`0 3 2 1 *`)
+- **Telegram Bot (`telegram_bot.py`):** Exact CLI `--model` routing: `gemini-4-hydrogen-medium` for `/portfolio`, `/orders`, `/price`, Q&A; `gemini-4-neon-medium` for `/audit`, `/review`, `/check`.
+
 ## Schedule Inventory
 
-### 1. Quarterly Investment & Portfolio Review (v3.0 — No ETFs)
+### 1. Quarterly Investment & Portfolio Review (v3.1 — No ETFs) — Pro Model Escalation
 - **CronExpression:** `0 3 1 1,4,7,10 *`
 - **IsDaemon:** `true` | **ExactTiming:** `true`
 - **Prompt:**
 ```text
-[Quarterly Investment & Portfolio Review (v3.0 — No ETFs)]
+[Quarterly Investment & Portfolio Review (v3.1 — No ETFs) — Pro Model Escalation]
+0. MODEL ROUTING: Delegate the full quarterly thesis audit and 11-section report generation to `invoke_subagent(TypeName="self", Role="Quarterly Portfolio Strategist", Model="pro", ...)` for maximum reasoning depth while the parent chat stays quota-efficient. Once the subagent finishes, post the full 11-section report in Antigravity chat and send only the crisp Final Decision summary to Telegram.
 1. Read `/root/.config/pluang-agent/portfolio_config.json`, `/root/.config/pluang-agent/swing_journal.json`, `/root/.config/pluang-agent/watchlist.json`, and `/root/pluang-agent/GEMINI.md`. Enforce `allow_etfs: false` (individual stocks only).
-2. Run full live audit across `pluang`, `yahoo-finance`, `sec-edgar` (10-Q/10-K/Form 4), `dashboard.py`, `performance.py`, and `market_screener.py --limit 10` (all 11 sections, 2-Quarter thesis deterioration scan, multi-method valuation, 5Y Bear/Base/Bull scenarios, correlation/HHI/benchmarks, swing expectancy gate).
+2. Run full live audit across `pluang`, `yahoo-finance`, `sec-edgar` (10-Q/10-K/Form 4), `dashboard.py`, `performance.py`, and `market_screener.py --limit 10 --deterioration --idx` (all 11 sections, 2-Quarter thesis deterioration scan, multi-method valuation, 5Y Bear/Base/Bull scenarios, correlation/HHI/benchmarks, swing expectancy gate).
 3. Output the **COMPLETE 11-section Quarterly Investment Review Report** directly in this Antigravity chat response first (separating Verified Data, Analyst Estimates, Agent Calculations, Assumptions, Missing Data).
 4. TELEGRAM DELIVERY RULE: Do NOT send the full report to Telegram. Send ONLY a **crisp, mobile-friendly Final Decision summary** (<=15 lines: Total Value/Return vs Benchmark, Final Quarterly Decision, key thesis changes / trim or add priorities, and `Full 11-section report in Antigravity chat`) via `python3 /root/pluang-agent/notify_telegram.py`. NEVER place or cancel orders without explicit user confirmation.
 ```
 
-### 2. Annual Strategic Portfolio Review (v3.0 — No ETFs, 80/0/10/10)
+### 2. Annual Strategic Portfolio Review (v3.1 — No ETFs, 80/0/10/10) — Pro Model Escalation
 - **CronExpression:** `0 3 2 1 *`
 - **IsDaemon:** `true` | **ExactTiming:** `true`
 - **Prompt:**
 ```text
-[Annual Strategic Portfolio Review (v3.0 — No ETFs, 80/0/10/10)]
+[Annual Strategic Portfolio Review (v3.1 — No ETFs, 80/0/10/10) — Pro Model Escalation]
+0. MODEL ROUTING: Delegate the full-year strategic audit and 11-section report generation to `invoke_subagent(TypeName="self", Role="Annual Strategic Analyst", Model="pro", ...)` for maximum reasoning depth while the parent chat stays quota-efficient. Once the subagent finishes, post the full 11-section report in Antigravity chat and send only the crisp Final Decision summary to Telegram.
 1. Read `/root/.config/pluang-agent/portfolio_config.json`, `/root/.config/pluang-agent/swing_journal.json`, and `/root/pluang-agent/GEMINI.md`. Enforce `allow_etfs: false` (`Core 80% / ETF 0% / Swing 10% / Cash 10%`).
 2. Conduct full Annual Strategic Review using `pluang`, `yahoo-finance`, `sec-edgar`, `dashboard.py`, and `performance.py` (CAGR, XIRR, TWR, Max Drawdown, Volatility, Dividends, Costs, USD/IDR FX impact vs `^SP500TR`/`^JKSE`/Blended, moat durability, swing full-year expectancy audit).
 3. Output the **COMPLETE 11-section Annual Strategic Portfolio Review Report** directly in this Antigravity chat response first (separating Verified Data, Analyst Estimates, Agent Calculations, Assumptions, Missing Data).
@@ -96,15 +111,16 @@ If you migrate to a new machine or start a fresh Antigravity session after a ser
 6. TELEGRAM DELIVERY RULE: Do NOT send the full report to Telegram. Send ONLY a **crisp, mobile-friendly Final Decision summary** (<=12 lines, clean plain formatting without excessive backticks: Report title + timestamp, Portfolio Value & Cash %, Final Decision verdict, top 1–3 actionable items / blackout or deterioration alerts, Entry/Stop/Inv/T1/T2/R:R/Size only if a specific trade is proposed, and `Full 11-section report in Antigravity chat`) via `python3 /root/pluang-agent/notify_telegram.py`. NEVER place or cancel orders without explicit user confirmation.
 ```
 
-### 7. Weekly Portfolio & v3.0 Dashboard Scorecard — Saturday 09:00 WIB (No ETFs)
+### 7. Weekly Portfolio & v3.1 Dashboard Scorecard — Saturday 09:00 WIB (No ETFs) — Pro Model Escalation
 - **CronExpression:** `0 2 * * 6`
 - **IsDaemon:** `true` | **ExactTiming:** `true`
 - **Prompt:**
 ```text
-[Weekly Portfolio & v3.0 Dashboard Scorecard — Saturday 09:00 WIB (No ETFs)]
+[Weekly Portfolio & v3.1 Dashboard Scorecard — Saturday 09:00 WIB (No ETFs) — Pro Model Escalation]
+0. MODEL ROUTING: Delegate the core data synthesis and 11-section report generation to `invoke_subagent(TypeName="self", Role="Weekly Scorecard Analyst", Model="pro", ...)` so this weekly review runs on flagship reasoning depth while the parent chat stays on a quota-efficient model. Once the subagent returns the report, post the full 11-section report in Antigravity chat and send only the crisp Final Decision summary to Telegram.
 1. Read `/root/.config/pluang-agent/portfolio_config.json`, `/root/.config/pluang-agent/watchlist.json`, `/root/.config/pluang-agent/swing_journal.json`, and `/root/pluang-agent/GEMINI.md`. Enforce `allow_etfs: false` (individual stocks only).
 2. Pull full live `pluang` holdings, buying power, wallet balance, transaction history, live quotes/fundamentals/technicals, and `yahoo-finance` benchmarks (`^SP500TR`, `^JKSE`, `USDIDR=X`).
 3. Run `market_screener.py --limit 8 --deterioration --idx --sync-config` (wide US scan + IDX liquid screen + 2-quarter deterioration check + rotating 100-stock config sync), `watchlist_sync.py`, `dashboard.py`, `performance.py`, and `swing_journal.py` expectancy check.
-4. Output the **COMPLETE 11-section Weekly v3.0 Portfolio Scorecard & Screener Report** directly in this Antigravity chat response first (separating Verified Data, Estimates, Calculations, Assumptions, Missing Data).
+4. Output the **COMPLETE 11-section Weekly v3.1 Portfolio Scorecard & Screener Report** directly in this Antigravity chat response first (separating Verified Data, Estimates, Calculations, Assumptions, Missing Data).
 5. TELEGRAM DELIVERY RULE: Do NOT send the full report to Telegram. Send ONLY a **crisp, mobile-friendly Final Decision summary** (<=15 lines: Portfolio Value in USD/IDR & P&L, Core/Swing/Cash %, Final Weekly Decision, top rebalancing/watchlist/deterioration action items, and `Full 11-section report in Antigravity chat`) via `python3 /root/pluang-agent/notify_telegram.py`. NEVER place or cancel orders without explicit user confirmation.
 ```

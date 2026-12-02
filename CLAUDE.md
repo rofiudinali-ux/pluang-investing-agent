@@ -1,4 +1,4 @@
-# CLAUDE.md — Claude Code Instructions (v3.1)
+# CLAUDE.md — Claude Code Instructions (v3.2)
 
 @./GEMINI.md
 

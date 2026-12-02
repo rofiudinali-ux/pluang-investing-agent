@@ -1,5 +1,5 @@
 {
-  "version": "3.1",
+  "version": "3.2",
   "allow_etfs": false,
   "base_currencies": [
     "USD",
@@ -35,6 +35,8 @@
     "hard_purchase_block_at_cap": false,
     "drift_review_pct": 5.0,
     "trim_trigger_buffer_pct": 3.0,
+    "dilute_undervalued_overweight_via_new_cash_first": true,
+    "trim_requires_overvaluation_or_impairment": true,
     "require_user_approval_for_exceptions": true
   },
   "position_caps": {
@@ -45,15 +47,40 @@
     "theme_target_max_pct": 30.0,
     "theme_hard_max_pct": 35.0,
     "micro_position_pct": 1.5,
+    "micro_position_review_days": 90,
     "overweight_trim_buffer_pct": 3.0,
     "target_positions_min": 15,
-    "target_positions_max": 25
+    "target_positions_max": 25,
+    "capital_position_tiers": [
+      {
+        "max_portfolio_usd": 5000.0,
+        "min_positions": 6,
+        "max_positions": 10,
+        "min_new_core_usd": 50.0
+      },
+      {
+        "max_portfolio_usd": 25000.0,
+        "min_positions": 10,
+        "max_positions": 16,
+        "min_new_core_usd": 150.0
+      },
+      {
+        "max_portfolio_usd": null,
+        "min_positions": 15,
+        "max_positions": 25,
+        "min_new_core_usd": 250.0
+      }
+    ]
   },
   "risk_limits": {
     "swing_risk_normal_pct": 0.5,
     "swing_risk_speculative_pct": 0.25,
     "max_open_swing_risk_pct": 2.0,
     "min_reward_to_risk": 2.0,
+    "min_reward_to_risk_us": 2.5,
+    "min_reward_to_risk_idx": 2.0,
+    "fractional_us_swing_max_risk_pct": 0.25,
+    "fractional_us_swing_max_beta": 1.0,
     "min_trades_before_swing_scale": 50,
     "recommended_trades_min": 50,
     "recommended_trades_max": 100,
@@ -64,6 +91,20 @@
     "earnings_blackout_trading_days": 5,
     "target1_scale_out_pct": 50.0,
     "portfolio_drawdown_review_pct": 15.0
+  },
+  "tax_profile": {
+    "residency": "ID",
+    "us_realized_gains_tax_type": "progressive_pph",
+    "idx_sell_final_tax_pct": 0.1,
+    "us_dividend_wht_pct": 15.0
+  },
+  "deposit_routing": {
+    "min_fx_batch_usd": 100.0,
+    "priority_order": [
+      "restore_cash_floor",
+      "non_correlated_core_diversifiers",
+      "underweight_core_compounders"
+    ]
   },
   "cash_regimes": {
     "attractive_opportunities": [
