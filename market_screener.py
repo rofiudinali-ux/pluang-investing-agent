@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Zero-token market-wide US stock & new-listing screener (v3.1, sector-aware & diversification-weighted)."""
+"""Zero-token market-wide US stock & IDX quality screener (v3.2, dollar-volume, leverage-safe & deterioration-aware)."""
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -72,6 +72,16 @@ def _normalize_quote_row(row: dict[str, Any], category: str, now_ms: float | Non
         "is_recent_ipo": bool(age_days is not None and age_days <= 540),
         "analyst_rating": row.get("averageAnalystRating"),
     }
+
+
+CORE_DISCOVERY_BUCKETS = (
+    "garp_all_sectors",
+    "mid_large_quality",
+    "smid_compounders",
+    "growth_compounders",
+    "fcf_reinvestment",
+)
+SWING_DISCOVERY_BUCKETS = ("swing_pullbacks", "swing_momentum")
 
 
 def _normalize_sector_name(sector: str) -> str:
@@ -214,9 +224,10 @@ def rank_candidates(
                 continue
             if category == "new_listing" and not norm["is_recent_ipo"]:
                 continue
-            if category in ("smid_compounders", "swing_pullbacks", "swing_momentum"):
-                dv = norm.get("dollar_vol_m")
-                if dv is not None and dv < 5.0:
+            dv = norm.get("dollar_vol_m")
+            if dv is not None:
+                min_dv = 10.0 if category in ("garp_all_sectors", "mid_large_quality", "growth_compounders", "fcf_reinvestment") else 5.0
+                if dv < min_dv:
                     continue
             norm["score"] = score_candidate(norm, portfolio_sector_weights=portfolio_sector_weights)
             bucket.append(norm)
@@ -225,7 +236,7 @@ def rank_candidates(
                 seen_discovery.add(sym)
 
         bucket.sort(key=lambda x: (-x["score"], -(x.get("dollar_vol_m") or 0.0)))
-        if category in ("curated_universe", "garp_all_sectors", "mid_large_quality", "smid_compounders", "growth_compounders"):
+        if category in ("curated_universe", *CORE_DISCOVERY_BUCKETS):
             output[category] = _apply_sector_diversity_cap(
                 bucket, limit=limit_per_bucket, portfolio_sector_weights=portfolio_sector_weights
             )
@@ -251,19 +262,38 @@ def enrich_candidate_fundamentals(
         out["score"] = score_candidate(out, portfolio_sector_weights=portfolio_sector_weights)
 
     roe = info.get("returnOnEquity")
+    roa = info.get("returnOnAssets")
     op_margin = info.get("operatingMargins")
+    gross_margin = info.get("grossMargins")
     rev_growth = info.get("revenueGrowth")
     fcf = info.get("freeCashflow")
     mcap = info.get("marketCap") or ((out.get("market_cap_b") or 0.0) * 1e9)
     total_debt = info.get("totalDebt")
     total_cash = info.get("totalCash")
     ebitda = info.get("ebitda")
+    debt_to_eq = info.get("debtToEquity")
+    peg = info.get("pegRatio") or info.get("trailingPegRatio")
+    beta = info.get("beta")
+    div_yield = info.get("dividendYield")
+    chg_52w = info.get("52WeekChange")
+    spy_52w = info.get("SandP52WeekChange")
     earn_ts = info.get("earningsTimestampStart") or info.get("earningsTimestamp")
 
+    sec_norm = _normalize_sector_name(str(out.get("sector", "")))
+    is_fin = sec_norm == "Financials"
     roe_pct = round(float(roe) * 100.0, 2) if roe is not None else None
+    roa_pct = round(float(roa) * 100.0, 2) if roa is not None else None
     op_pct = round(float(op_margin) * 100.0, 2) if op_margin is not None else None
+    gm_pct = round(float(gross_margin) * 100.0, 2) if gross_margin is not None else None
     rev_g_pct = round(float(rev_growth) * 100.0, 2) if rev_growth is not None else None
     fcf_yield_pct = round((float(fcf) / float(mcap)) * 100.0, 2) if (fcf is not None and mcap and float(mcap) > 0) else None
+    div_pct = round(float(div_yield), 2) if div_yield is not None else None
+    beta_val = round(float(beta), 2) if beta is not None else None
+    rs_52w_pct = (
+        round((float(chg_52w) - float(spy_52w)) * 100.0, 1)
+        if (chg_52w is not None and spy_52w is not None)
+        else None
+    )
 
     net_debt_ebitda = None
     if total_debt is not None and total_cash is not None and ebitda and float(ebitda) > 0:
@@ -279,16 +309,36 @@ def enrich_candidate_fundamentals(
 
     adj = 0.0
     flags: list[str] = []
+    severe_flags: list[str] = []
+
+    lev_inflated_roe = (not is_fin) and (
+        (net_debt_ebitda is not None and net_debt_ebitda > 3.5)
+        or (debt_to_eq is not None and float(debt_to_eq) > 200.0)
+    )
     if roe_pct is not None:
-        if roe_pct >= 18.0:
+        if roe_pct < 0.0:
+            adj -= 1.2
+            flags.append("Negative ROE")
+            severe_flags.append("Negative ROE")
+        elif lev_inflated_roe and roe_pct >= 18.0:
+            adj += 0.4
+            flags.append("Leverage-Inflated ROE")
+        elif roe_pct >= 18.0:
             adj += 1.2
         elif roe_pct >= 12.0:
             adj += 0.6
-        elif roe_pct < 0.0:
-            adj -= 1.2
-            flags.append("Negative ROE")
     elif op_pct is not None and op_pct >= 18.0:
         adj += 0.8
+
+    if not is_fin and gm_pct is not None:
+        if gm_pct >= 60.0:
+            adj += 1.0
+        elif gm_pct >= 45.0:
+            adj += 0.6
+
+    if roa_pct is not None:
+        if (is_fin and roa_pct >= 1.2) or (not is_fin and roa_pct >= 10.0):
+            adj += 0.7
 
     if fcf_yield_pct is not None:
         if fcf_yield_pct >= 3.0:
@@ -296,10 +346,13 @@ def enrich_candidate_fundamentals(
         elif fcf_yield_pct < 0.0:
             adj -= 1.5
             flags.append("Negative FCF")
+            severe_flags.append("Negative FCF")
 
     if net_debt_ebitda is not None and net_debt_ebitda > 4.0:
         adj -= 1.0
         flags.append(f"High Leverage ({net_debt_ebitda}x)")
+        if net_debt_ebitda > 4.5:
+            severe_flags.append(f"High Leverage ({net_debt_ebitda}x)")
 
     if rev_g_pct is not None:
         if rev_g_pct >= 10.0:
@@ -307,19 +360,42 @@ def enrich_candidate_fundamentals(
         elif rev_g_pct <= -5.0:
             adj -= 0.8
             flags.append(f"Revenue Contraction ({rev_g_pct:+.1f}%)")
+            severe_flags.append(f"Revenue Contraction ({rev_g_pct:+.1f}%)")
+
+    if peg is not None and 0 < float(peg) <= 1.5:
+        adj += 0.6
+    elif peg is not None and float(peg) > 3.5:
+        adj -= 0.5
+
+    if rs_52w_pct is not None:
+        if rs_52w_pct >= 5.0:
+            adj += 0.7
+        elif rs_52w_pct <= -20.0:
+            adj -= 0.6
+
+    # v3.2 Indonesian tax awareness: 15% US dividend WHT penalizes high-yield slow-growing US stocks
+    if div_pct is not None and div_pct >= 4.0 and rev_g_pct is not None and rev_g_pct < 5.0:
+        adj -= 0.8
+        flags.append("High-Yield Slow Grower (15% WHT)")
 
     blackout = days_to_earnings is not None and 0 <= days_to_earnings <= 7
     if blackout:
         flags.append(f"Earnings Blackout ({earnings_date})")
 
     out["roe_pct"] = roe_pct
+    out["roa_pct"] = roa_pct
     out["op_margin_pct"] = op_pct
+    out["gross_margin_pct"] = gm_pct
     out["rev_growth_pct"] = rev_g_pct
     out["fcf_yield_pct"] = fcf_yield_pct
     out["net_debt_to_ebitda"] = net_debt_ebitda
+    out["dividend_yield_pct"] = div_pct
+    out["beta"] = beta_val
+    out["rel_strength_52w_pct"] = rs_52w_pct
     out["earnings_date"] = earnings_date
     out["earnings_blackout"] = blackout
     out["quality_flags"] = flags
+    out["severe_quality_flags"] = severe_flags
     out["score"] = round(float(out.get("score", 0.0)) + adj, 2)
     return out
 
@@ -443,15 +519,17 @@ def _screen_paginated(
 
 
 def _query_yfinance_screener(curated_symbols: list[str] | None = None) -> dict[str, Any]:
-    """Fetch broad paginated US equities across GARP, Mid/Large, SMID ($1B-$4B), Growth, Swings, IPOs & Bench."""
+    """Fetch broad paginated US equities across GARP, Mid/Large, SMID, FCF Compounders, Swings, IPOs & Bench."""
     import yfinance as yf
 
+    # Lower raw share-volume cutoffs so high-priced compounders ($300-$4,000+) pass Stage-1;
+    # dollar volume ($10M+ Core / $5M+ SMID & Swing) is enforced cleanly in Python.
     q_garp = yf.EquityQuery("and", [
         yf.EquityQuery("eq", ["region", "us"]),
         yf.EquityQuery("gt", ["intradaymarketcap", 8_000_000_000]),
-        yf.EquityQuery("lt", ["peratio.lasttwelvemonths", 28]),
+        yf.EquityQuery("lt", ["peratio.lasttwelvemonths", 30]),
         yf.EquityQuery("gt", ["peratio.lasttwelvemonths", 5]),
-        yf.EquityQuery("gt", ["avgdailyvol3m", 1_000_000]),
+        yf.EquityQuery("gt", ["avgdailyvol3m", 150_000]),
     ])
     garp_quotes = _screen_paginated(yf, q_garp, 500, sort_field="intradaymarketcap", sort_asc=False)
 
@@ -460,8 +538,8 @@ def _query_yfinance_screener(curated_symbols: list[str] | None = None) -> dict[s
         yf.EquityQuery("gt", ["intradaymarketcap", 4_000_000_000]),
         yf.EquityQuery("lt", ["intradaymarketcap", 150_000_000_000]),
         yf.EquityQuery("gt", ["peratio.lasttwelvemonths", 5]),
-        yf.EquityQuery("lt", ["peratio.lasttwelvemonths", 26]),
-        yf.EquityQuery("gt", ["avgdailyvol3m", 750_000]),
+        yf.EquityQuery("lt", ["peratio.lasttwelvemonths", 28]),
+        yf.EquityQuery("gt", ["avgdailyvol3m", 150_000]),
     ])
     mid_quotes = _screen_paginated(yf, q_mid_quality, 500, sort_field="avgdailyvol3m", sort_asc=False)
 
@@ -471,7 +549,7 @@ def _query_yfinance_screener(curated_symbols: list[str] | None = None) -> dict[s
         yf.EquityQuery("lt", ["intradaymarketcap", 4_000_000_000]),
         yf.EquityQuery("gt", ["peratio.lasttwelvemonths", 5]),
         yf.EquityQuery("lt", ["peratio.lasttwelvemonths", 28]),
-        yf.EquityQuery("gt", ["avgdailyvol3m", 300_000]),
+        yf.EquityQuery("gt", ["avgdailyvol3m", 100_000]),
     ])
     smid_quotes = _screen_paginated(yf, q_smid, 500, sort_field="avgdailyvol3m", sort_asc=False)
 
@@ -479,15 +557,24 @@ def _query_yfinance_screener(curated_symbols: list[str] | None = None) -> dict[s
         yf.EquityQuery("eq", ["region", "us"]),
         yf.EquityQuery("gt", ["intradaymarketcap", 4_000_000_000]),
         yf.EquityQuery("gt", ["peratio.lasttwelvemonths", 28]),
-        yf.EquityQuery("lt", ["peratio.lasttwelvemonths", 55]),
-        yf.EquityQuery("gt", ["avgdailyvol3m", 750_000]),
+        yf.EquityQuery("lt", ["peratio.lasttwelvemonths", 65]),
+        yf.EquityQuery("gt", ["avgdailyvol3m", 150_000]),
     ])
     growth_quotes = _screen_paginated(yf, q_growth, 250, sort_field="avgdailyvol3m", sort_asc=False)
+
+    q_fcf_reinvest = yf.EquityQuery("and", [
+        yf.EquityQuery("eq", ["region", "us"]),
+        yf.EquityQuery("gt", ["intradaymarketcap", 4_000_000_000]),
+        yf.EquityQuery("gt", ["leveredfreecashflow.lasttwelvemonths", 0]),
+        yf.EquityQuery("gt", ["totalrevenues1yrgrowth.lasttwelvemonths", 10]),
+        yf.EquityQuery("gt", ["avgdailyvol3m", 150_000]),
+    ])
+    fcf_quotes = _screen_paginated(yf, q_fcf_reinvest, 500, sort_field="intradaymarketcap", sort_asc=False)
 
     q_pullback = yf.EquityQuery("and", [
         yf.EquityQuery("eq", ["region", "us"]),
         yf.EquityQuery("gt", ["intradaymarketcap", 3_000_000_000]),
-        yf.EquityQuery("gt", ["avgdailyvol3m", 1_500_000]),
+        yf.EquityQuery("gt", ["avgdailyvol3m", 500_000]),
         yf.EquityQuery("lt", ["percentchange", 1.5]),
         yf.EquityQuery("gt", ["percentchange", -6.0]),
     ])
@@ -496,17 +583,32 @@ def _query_yfinance_screener(curated_symbols: list[str] | None = None) -> dict[s
     q_swing = yf.EquityQuery("and", [
         yf.EquityQuery("eq", ["region", "us"]),
         yf.EquityQuery("gt", ["intradaymarketcap", 3_000_000_000]),
-        yf.EquityQuery("gt", ["avgdailyvol3m", 2_000_000]),
+        yf.EquityQuery("gt", ["avgdailyvol3m", 500_000]),
         yf.EquityQuery("gt", ["percentchange", 1.0]),
     ])
     swing_quotes = _screen_paginated(yf, q_swing, 150, sort_field="percentchange", sort_asc=False)
 
-    q_active = yf.EquityQuery("and", [
+    q_recent_ipo = yf.EquityQuery("and", [
         yf.EquityQuery("eq", ["region", "us"]),
         yf.EquityQuery("gt", ["intradaymarketcap", 1_000_000_000]),
-        yf.EquityQuery("gt", ["avgdailyvol3m", 500_000]),
+        yf.EquityQuery("lt", ["intradaymarketcap", 60_000_000_000]),
+        yf.EquityQuery("gt", ["quarterlyrevenuegrowth.quarterly", 10]),
+        yf.EquityQuery("gt", ["avgdailyvol3m", 150_000]),
     ])
-    active_quotes = _screen_paginated(yf, q_active, 250, sort_field="avgdailyvol3m", sort_asc=False)
+    recent_ipo_quotes = _screen_paginated(yf, q_recent_ipo, 250, sort_field="quarterlyrevenuegrowth.quarterly", sort_asc=False)
+
+    # Also harvest any young listings (<18m) surfaced in other growth/value pools
+    now_ms = time.time() * 1000.0
+    ipo_cutoff_ms = now_ms - (540 * 86_400_000.0)
+    seen_ipo: set[str] = {str(r.get("symbol", "")).upper() for r in recent_ipo_quotes if r.get("symbol")}
+    merged_ipo = list(recent_ipo_quotes)
+    for pool in (fcf_quotes, growth_quotes, mid_quotes, smid_quotes, pullback_quotes, swing_quotes):
+        for r in pool:
+            sym = str(r.get("symbol", "")).upper()
+            first_ms = r.get("firstTradeDateMilliseconds")
+            if sym and sym not in seen_ipo and first_ms and float(first_ms) >= ipo_cutoff_ms:
+                merged_ipo.append(r)
+                seen_ipo.add(sym)
 
     curated_info = _fetch_info_batch(curated_symbols or []) if curated_symbols else {}
     curated_rows = [_info_to_quote_row(sym, info) for sym, info in curated_info.items() if info]
@@ -518,9 +620,10 @@ def _query_yfinance_screener(curated_symbols: list[str] | None = None) -> dict[s
             "mid_large_quality": mid_quotes,
             "smid_compounders": smid_quotes,
             "growth_compounders": growth_quotes,
+            "fcf_reinvestment": fcf_quotes,
             "swing_pullbacks": pullback_quotes,
             "swing_momentum": swing_quotes,
-            "new_listing": active_quotes,
+            "new_listing": merged_ipo,
         },
         "info_cache": curated_info,
     }
@@ -553,11 +656,11 @@ def _run_yf_stage1_and_enrich(
     raw_buckets = payload["buckets"]
     info_cache = dict(payload.get("info_cache", {}))
 
-    # Over-fetch Stage-1 finalists (limit*3) before Stage-2 sector & fundamental re-ranking
+    # Over-fetch Stage-1 finalists (limit*4) so Stage-2 hard-filtering keeps full clean buckets
     stage1 = rank_candidates(
         raw_buckets,
         exclude_symbols=exclude_symbols,
-        limit_per_bucket=max(limit_per_bucket * 3, limit_per_bucket),
+        limit_per_bucket=max(limit_per_bucket * 4, limit_per_bucket),
         portfolio_sector_weights=sector_weights,
     )
     need_info = sorted({
@@ -575,8 +678,32 @@ def _run_yf_stage1_and_enrich(
             enrich_candidate_fundamentals(it, info_cache.get(it["symbol"], {}), portfolio_sector_weights=sector_weights)
             for it in items
         ]
+        if cat in CORE_DISCOVERY_BUCKETS:
+            clean_core = [it for it in updated_items if not it.get("severe_quality_flags")]
+            updated_items = clean_core or updated_items
+        elif cat in SWING_DISCOVERY_BUCKETS:
+            clean_swing = [
+                it
+                for it in updated_items
+                if not it.get("earnings_blackout")
+                and (it.get("roe_pct") is None or it["roe_pct"] >= 0.0)
+                and (it.get("net_debt_to_ebitda") is None or it["net_debt_to_ebitda"] <= 4.5)
+            ]
+            updated_items = clean_swing
+        elif cat == "new_listing":
+            clean_ipo = [
+                it
+                for it in updated_items
+                if not (
+                    (it.get("roe_pct") is not None and it["roe_pct"] < 0.0)
+                    and (it.get("fcf_yield_pct") is not None and it["fcf_yield_pct"] < 0.0)
+                )
+            ]
+            if clean_ipo:
+                updated_items = clean_ipo
+
         updated_items.sort(key=lambda x: (-x["score"], -(x.get("dollar_vol_m") or 0.0)))
-        if cat in ("curated_universe", "garp_all_sectors", "mid_large_quality", "smid_compounders", "growth_compounders"):
+        if cat in ("curated_universe", *CORE_DISCOVERY_BUCKETS):
             enriched[cat] = _apply_sector_diversity_cap(
                 updated_items, limit=limit_per_bucket, portfolio_sector_weights=sector_weights
             )
@@ -643,17 +770,147 @@ def run_live_scan(limit_per_bucket: int = 5, exclude_held: bool = True) -> dict[
     }
 
 
+def score_idx_candidate(
+    row: dict[str, Any],
+    min_daily_turnover_idr: float = 10_000_000_000.0,
+) -> dict[str, Any] | None:
+    """Score an IDX equity using multi-factor quality, growth, leverage-safe ROE, valuation, and liquidity."""
+    price = float(row.get("price") or 0.0)
+    vol = float(row.get("avg_volume_3m") or 0.0)
+    turnover_idr = price * vol
+    if price <= 0 or turnover_idr < min_daily_turnover_idr:
+        return None
+
+    roe = row.get("roe_pct")
+    if roe is None or float(roe) < 8.0:
+        return None
+    roe_f = float(roe)
+
+    rev_g = float(row["revenue_growth_pct"]) if row.get("revenue_growth_pct") is not None else None
+    earn_g = float(row["earnings_growth_pct"]) if row.get("earnings_growth_pct") is not None else None
+    if rev_g is not None and earn_g is not None and rev_g < -5.0 and earn_g < -5.0:
+        return None
+
+    sector = str(row.get("sector") or "Unknown")
+    is_bank = _normalize_sector_name(sector) == "Financials"
+    de = float(row["debt_to_equity"]) if row.get("debt_to_equity") is not None else None
+    if not is_bank and de is not None and de > 2.5:
+        return None
+
+    roa = float(row["roa_pct"]) if row.get("roa_pct") is not None else None
+    op_m = float(row["operating_margin_pct"]) if row.get("operating_margin_pct") is not None else None
+    pe_fwd = float(row["pe_forward"]) if row.get("pe_forward") is not None else None
+    pe_tr = float(row["pe_trailing"]) if row.get("pe_trailing") is not None else None
+    pb = float(row["price_to_book"]) if row.get("price_to_book") is not None else None
+    div_y = float(row["dividend_yield_pct"]) if row.get("dividend_yield_pct") is not None else None
+
+    score = 0.0
+    # Cap ROE benefit at 35% so thin-equity shrinkers cannot outrank wide-moat compounders
+    score += min(min(roe_f, 35.0) / 10.0, 3.0)
+
+    if is_bank:
+        if roa is not None:
+            if roa >= 2.0:
+                score += 1.6
+            elif roa >= 1.2:
+                score += 0.9
+        if op_m is not None and op_m >= 40.0:
+            score += 0.8
+        if pb is not None:
+            if 0.6 <= pb <= 1.8:
+                score += 1.2
+            elif 1.8 < pb <= 2.9:
+                score += 0.7
+    else:
+        if op_m is not None:
+            if op_m >= 18.0:
+                score += 1.4
+            elif op_m >= 10.0:
+                score += 0.7
+        if roa is not None and roa >= 8.0:
+            score += 0.8
+        if de is not None and de <= 0.8:
+            score += 0.7
+        if pb is not None and 0.5 <= pb <= 4.0:
+            score += 0.4
+
+    if rev_g is not None:
+        if rev_g >= 15.0:
+            score += 1.5
+        elif rev_g >= 5.0:
+            score += 0.9
+        elif rev_g < -5.0:
+            score -= 1.0
+
+    if earn_g is not None:
+        if earn_g >= 15.0:
+            score += 1.2
+        elif earn_g >= 5.0:
+            score += 0.7
+        elif earn_g < -10.0:
+            score -= 0.8
+
+    use_pe = pe_fwd if (pe_fwd is not None and pe_fwd > 0) else pe_tr
+    if use_pe is not None:
+        if 6.0 <= use_pe <= 16.0:
+            score += 1.5
+        elif 16.0 < use_pe <= 22.0:
+            score += 0.8
+
+    if turnover_idr >= 100_000_000_000.0:
+        score += 0.8
+    elif turnover_idr >= 30_000_000_000.0:
+        score += 0.4
+
+    if div_y is not None and 3.0 <= div_y <= 9.0 and (earn_g is None or earn_g >= 0.0):
+        score += 0.5
+
+    return {
+        "symbol": row.get("symbol"),
+        "name": row.get("name"),
+        "sector": sector,
+        "quality_score": round(score, 2),
+        "price_idr": price,
+        "change_pct": round(float(row.get("change_pct") or 0.0), 2),
+        "pe_trailing": round(pe_tr, 2) if pe_tr is not None else None,
+        "pe_forward": round(pe_fwd, 2) if pe_fwd is not None else None,
+        "price_to_book": round(pb, 2) if pb is not None else None,
+        "roe_pct": round(roe_f, 2),
+        "roa_pct": round(roa, 2) if roa is not None else None,
+        "op_margin_pct": round(op_m, 2) if op_m is not None else None,
+        "rev_growth_pct": round(rev_g, 1) if rev_g is not None else None,
+        "earnings_growth_pct": round(earn_g, 1) if earn_g is not None else None,
+        "dividend_yield_pct": round(div_y, 2) if div_y is not None else None,
+        "avg_turnover_bn_idr": round(turnover_idr / 1e9, 1),
+        "lot_cost_idr": round(price * 100),
+    }
+
+
 def run_idx_scan(limit: int = 5, min_daily_turnover_idr: float = 10_000_000_000.0) -> dict[str, Any]:
-    """Zero-token IDX liquid quality screener using verified fzn0x/idx binary."""
+    """Zero-token IDX multi-factor liquid quality screener using verified fzn0x/idx binary."""
     idx_exe = IDX_BIN if Path(IDX_BIN).exists() else shutil.which("idx")
     if not idx_exe:
         raise RuntimeError(f"idx binary not found at {IDX_BIN} or PATH")
 
     res = subprocess.run(
-        [idx_exe, "-o", "json", "stocks", "screen", "-f", "mcap>10T,pe>0,pe<22,roe>12", "--sort", "roe", "-n", str(max(limit * 4, 20))],
+        [
+            idx_exe,
+            "-o",
+            "json",
+            "stocks",
+            "screen",
+            "-f",
+            "mcap>10T,pe>0,pe<25,roe>10",
+            "--sort",
+            "mcap",
+            "--max-fundamentals",
+            "100",
+            "-n",
+            "60",
+        ],
         capture_output=True,
         text=True,
-        timeout=45,
+        timeout=60,
         check=False,
     )
     if res.returncode != 0:
@@ -661,29 +918,14 @@ def run_idx_scan(limit: int = 5, min_daily_turnover_idr: float = 10_000_000_000.
 
     payload = json.loads(res.stdout)
     rows = payload.get("data", {}).get("rows", [])
-    finalists: list[dict[str, Any]] = []
+    scored: list[dict[str, Any]] = []
     for r in rows:
-        price = float(r.get("price") or 0.0)
-        vol = float(r.get("avg_volume_3m") or 0.0)
-        turnover_idr = price * vol
-        if price <= 0 or turnover_idr < min_daily_turnover_idr:
-            continue
-        finalists.append({
-            "symbol": r.get("symbol"),
-            "name": r.get("name"),
-            "sector": r.get("sector") or "Unknown",
-            "price_idr": price,
-            "change_pct": round(float(r.get("change_pct") or 0.0), 2),
-            "pe_trailing": round(float(r["pe_trailing"]), 2) if r.get("pe_trailing") is not None else None,
-            "pe_forward": round(float(r["pe_forward"]), 2) if r.get("pe_forward") is not None else None,
-            "price_to_book": round(float(r["price_to_book"]), 2) if r.get("price_to_book") is not None else None,
-            "roe_pct": round(float(r["roe_pct"]), 2) if r.get("roe_pct") is not None else None,
-            "dividend_yield_pct": round(float(r["dividend_yield_pct"]), 2) if r.get("dividend_yield_pct") is not None else None,
-            "avg_turnover_bn_idr": round(turnover_idr / 1e9, 1),
-            "lot_cost_idr": round(price * 100),
-        })
-        if len(finalists) >= limit:
-            break
+        item = score_idx_candidate(r, min_daily_turnover_idr=min_daily_turnover_idr)
+        if item is not None:
+            scored.append(item)
+
+    scored.sort(key=lambda x: (-x["quality_score"], -x["avg_turnover_bn_idr"]))
+    finalists = scored[:limit]
 
     return {
         "scanned_at": payload.get("fetched_at") or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -696,9 +938,9 @@ def run_idx_scan(limit: int = 5, min_daily_turnover_idr: float = 10_000_000_000.
 
 
 def format_idx_scan_telegram(scan: dict[str, Any]) -> str:
-    """Format concise IDX screener report."""
+    """Format concise multi-factor IDX screener report."""
     lines = [
-        "🇮🇩 **IDX Liquid Quality Scan (`mcap>10T, P/E<22, ROE>12%`)**",
+        "🇮🇩 **IDX Liquid Quality Scan (`mcap>10T, Multi-Factor`)**",
         f"• Universe: {scan.get('universe')} | Matches: {scan.get('total_matches')} (turnover ≥ Rp{scan.get('min_daily_turnover_bn_idr')}B/day)",
         "",
     ]
@@ -706,11 +948,13 @@ def format_idx_scan_telegram(scan: dict[str, Any]) -> str:
         lines.append("• No liquid matches found")
         return "\n".join(lines)
     for r in scan["rows"]:
-        pe_txt = f"Fwd P/E {r['pe_forward']}x" if r.get("pe_forward") else f"P/E {r['pe_trailing']}x"
-        roe_txt = f"ROE {r['roe_pct']}%" if r.get("roe_pct") is not None else "ROE N/A"
-        div_txt = f"Div {r['dividend_yield_pct']}%" if r.get("dividend_yield_pct") is not None else ""
+        pe_txt = f"Fwd P/E {r['pe_forward']}x" if r.get("pe_forward") else (f"P/E {r['pe_trailing']}x" if r.get("pe_trailing") else "P/E N/A")
+        pb_txt = f" · P/B {r['price_to_book']}x" if r.get("price_to_book") else ""
+        roe_txt = f" · ROE {r['roe_pct']:.1f}%" if r.get("roe_pct") is not None else ""
+        rev_txt = f" · RevG {r['rev_growth_pct']:+.1f}%" if r.get("rev_growth_pct") is not None else ""
+        div_txt = f" · Div {r['dividend_yield_pct']}%" if r.get("dividend_yield_pct") is not None else ""
         lines.append(
-            f"• **{r['symbol']}** (Rp{int(r['price_idr']):,}, 1 lot Rp{int(r['lot_cost_idr']):,}) — {pe_txt} · {roe_txt} · {div_txt} · Adv Rp{r['avg_turnover_bn_idr']}B"
+            f"• **{r['symbol']}** (Rp{int(r['price_idr']):,}, 1 lot Rp{int(r['lot_cost_idr']):,}) — {pe_txt}{pb_txt}{roe_txt}{rev_txt}{div_txt} · Adv Rp{r['avg_turnover_bn_idr']}B"
         )
     return "\n".join(lines)
 
@@ -718,7 +962,7 @@ def format_idx_scan_telegram(scan: dict[str, Any]) -> str:
 def format_scan_telegram(scan: dict[str, Any]) -> str:
     """Render concise mobile Markdown summary for Telegram or brief inclusion."""
     lines = [
-        "🔭 **Market-Wide US Stock Scan (All Sectors, Enriched, Zero-ETF)**",
+        "🔭 **Market-Wide US Stock Scan (v3.2, Leverage-Safe, Zero-ETF)**",
         f"• Screened {scan['raw_quotes_evaluated']} market quotes + curated bench → {len(scan['shortlist_symbols'])} unique finalists",
     ]
     labels = {
@@ -726,9 +970,10 @@ def format_scan_telegram(scan: dict[str, Any]) -> str:
         "garp_all_sectors": ("💎 **GARP Quality (Large/Mega, All Sectors)**", False),
         "mid_large_quality": ("🌱 **Mid/Large Compounders ($4B–$150B)**", False),
         "smid_compounders": ("🔍 **SMID Quality Compounders ($1B–$4B, ≥$5M/d)**", False),
-        "growth_compounders": ("🚀 **High-Growth Compounders (P/E 28–55x)**", False),
-        "swing_pullbacks": ("🎯 **Swing Pullbacks & Reclaims (Non-Chasing)**", False),
-        "swing_momentum": ("⚡ **Liquid Swing Movers**", False),
+        "growth_compounders": ("🚀 **High-Growth Compounders (P/E 28–65x)**", False),
+        "fcf_reinvestment": ("⚙️ **FCF Compounders (>10% RevG, +FCF)**", False),
+        "swing_pullbacks": ("🎯 **Swing Pullbacks & Reclaims (No Blackouts)**", False),
+        "swing_momentum": ("⚡ **Liquid Swing Movers (No Blackouts)**", False),
         "new_listing": ("🆕 **Recent IPOs / New Listings (<18m)** *(Speculative)*", True),
     }
     for key, (header, is_ipo) in labels.items():
@@ -741,18 +986,23 @@ def format_scan_telegram(scan: dict[str, Any]) -> str:
             continue
         for it in items:
             pe_txt = f"Fwd P/E {it['forward_pe']}x" if it["forward_pe"] else (f"P/E {it['trailing_pe']}x" if it["trailing_pe"] else "P/E N/A")
-            sma_txt = f"200D {it['dist_200d_pct']:+.1f}%" if it["dist_200d_pct"] is not None else ""
+            sma_txt = f" 200D {it['dist_200d_pct']:+.1f}%" if it["dist_200d_pct"] is not None else ""
+            rs_txt = f" RS {it['rel_strength_52w_pct']:+.0f}%" if it.get("rel_strength_52w_pct") is not None else ""
             roe_txt = f" ROE {it['roe_pct']:.0f}%" if it.get("roe_pct") is not None else ""
+            gm_txt = f" GM {it['gross_margin_pct']:.0f}%" if it.get("gross_margin_pct") is not None and _normalize_sector_name(str(it.get("sector", ""))) != "Financials" else ""
+            beta_txt = ""
+            if key in SWING_DISCOVERY_BUCKETS and it.get("beta") is not None:
+                beta_txt = f" β{it['beta']:.2f}" + (" ⚠️>1(whole-share GTC)" if it["beta"] > 1.0 else "")
             sec = it.get("sector") or ""
             warn = " ⚠️Tech" if _normalize_sector_name(sec) == "Information Technology" else (f" · {sec}" if sec and sec != "Unknown" else "")
             extra = f" | Listed {it['age_days']}d ago" if is_ipo and it["age_days"] is not None else ""
             flags = f" ⚑ {'; '.join(it['quality_flags'])}" if it.get("quality_flags") else ""
             lines.append(
-                f"• **{it['symbol']}** (${it['price']}, {it['day_chg_pct']:+.1f}%) — {pe_txt}{roe_txt} {sma_txt}{warn}{extra}{flags}"
+                f"• **{it['symbol']}** (${it['price']}, {it['day_chg_pct']:+.1f}%) — {pe_txt}{roe_txt}{gm_txt}{sma_txt}{rs_txt}{beta_txt}{warn}{extra}{flags}"
             )
     lines.extend([
         "",
-        "ℹ️ *⚠️Tech flags sectors above your 35% cap. Stage-2 enriched for ROE/FCF/leverage/earnings blackout.*",
+        "ℹ️ *⚠️Tech flags sectors >35% cap. Core buckets filter out Neg ROE/FCF, >4.5x Debt/EBITDA & Rev contraction; Swings exclude earnings blackouts.*",
     ])
     return "\n".join(lines)
 
@@ -911,7 +1161,7 @@ def sync_scan_to_config(
     path: Path = CONFIG_PATH,
     min_score: float = 6.0,
 ) -> dict[str, Any]:
-    """Register/rotate qualified non-ETF screened stocks in portfolio_config.json safely."""
+    """Register/rotate ONLY clean Core compounders (never leveraged/swing/IPO noise) into portfolio_config.json."""
     candidates: list[dict[str, Any]] = []
     buckets = scan.get("buckets", {})
     universe_scores: dict[str, float] = {}
@@ -919,41 +1169,32 @@ def sync_scan_to_config(
         if item.get("symbol") and item.get("score") is not None:
             universe_scores[item["symbol"]] = float(item["score"])
 
-    discovery_cats = (
-        "garp_all_sectors",
-        "mid_large_quality",
-        "smid_compounders",
-        "growth_compounders",
-        "swing_pullbacks",
-        "swing_momentum",
-        "new_listing",
-    )
-    for category in discovery_cats:
+    for category in CORE_DISCOVERY_BUCKETS:
         for item in buckets.get(category, []):
             sc = float(item.get("score") or 0.0)
-            if sc < min_score:
+            if sc < min_score or item.get("severe_quality_flags"):
                 continue
             sector_norm = _normalize_sector_name(str(item.get("sector", "")))
             candidates.append(
                 {
                     "symbol": item["symbol"],
-                    "tier": "core" if category in ("garp_all_sectors", "mid_large_quality", "smid_compounders", "growth_compounders") else "swing",
+                    "tier": "core",
                     "sector": sector_norm or "Unknown",
                     "themes": _infer_themes(sector_norm, category),
                     "currency": "USD",
                     "score": sc,
-                    "add_to_universe": category != "new_listing",
+                    "add_to_universe": True,
                 }
             )
     return sync_screened_universe_candidates(candidates, path=path, universe_scores=universe_scores)
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Dynamic US & IDX stock screener + 2Q deterioration audit (v3.1).")
+    parser = argparse.ArgumentParser(description="Dynamic US & IDX stock screener + 2Q deterioration audit (v3.2).")
     parser.add_argument("--limit", type=int, default=5, help="Finalists per category (default 5).")
     parser.add_argument("--include-held", action="store_true", help="Do not exclude current holdings.")
     parser.add_argument("--sync-config", action="store_true", help="Safely register/rotate top qualified candidates into portfolio_config.json.")
-    parser.add_argument("--idx", action="store_true", help="Also run IDX liquid quality screen via /root/.local/bin/idx.")
+    parser.add_argument("--idx", action="store_true", help="Also run multi-factor IDX liquid quality screen via fzn0x/idx.")
     parser.add_argument("--deterioration", action="store_true", help="Audit held stocks for 2-quarter revenue/margin/FCF deterioration.")
     parser.add_argument("--json", action="store_true", help="Print JSON output.")
     args = parser.parse_args()

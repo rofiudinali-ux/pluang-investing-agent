@@ -7,7 +7,7 @@
 
 [![Policy v3.2](https://img.shields.io/badge/Policy-v3.2_Long--Term_Compounding-0ea5e9?style=for-the-badge)](./GEMINI.md)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B_(Stdlib_Core)-3776AB?style=for-the-badge&logo=python&logoColor=white)](./config_v3.py)
-[![Tests](https://img.shields.io/badge/Tests-36%2F36_Passing-16a34a?style=for-the-badge)](./tests)
+[![Tests](https://img.shields.io/badge/Tests-38%2F38_Passing-16a34a?style=for-the-badge)](./tests)
 [![Execution Mode](https://img.shields.io/badge/Execution-READ__ONLY_Default-dc2626?style=for-the-badge)](./execution_safety.py)
 [![Multi-Agent](https://img.shields.io/badge/AI_Agents-Antigravity_%7C_Claude_%7C_Codex_%7C_Cursor-7c3aed?style=for-the-badge)](#multi-agent-setup-guide)
 
@@ -135,7 +135,7 @@ python3 config_v3.py
 python3 -m unittest discover -s tests -v
 python3 market_screener.py --limit 5 --deterioration
 ```
-Expected test output: **`Ran 36 tests ... OK`** (zero failures).
+Expected test output: **`Ran 38 tests ... OK`** (zero failures).
 
 ### Step 4: Initialize Your Watchlist & Cashflows (Optional Local Files)
 Starter config is auto-copied to `~/.config/pluang-agent/portfolio_config.json`. You can review or customize thresholds inside it (`allow_etfs: false`, `core_max_pct: 12.0`, `swing_max_pct: 5.0`, `pluang_tier: "regular"` or `"plus"`, etc.). Watchlist triggers can be auto-generated once holdings/snapshots exist:
@@ -372,7 +372,7 @@ python3 backup_state.py --push
 | [`watchlist_sync.py`](./watchlist_sync.py) | Auto-sync core/swing/watchlist support levels in `~/.config/pluang-agent/watchlist.json` |
 | [`telegram_bot.py`](./telegram_bot.py) / [`notify_telegram.py`](./notify_telegram.py) | Read-only 2-way Telegram assistant & mobile Final Decision notifier |
 | [`backup_state.py`](./backup_state.py) / [`bootstrap.sh`](./bootstrap.sh) | Redacted private backup/restore CLI & reproducible environment bootstrapper |
-| [`tests/`](./tests) | 36 unit & execution-safety regression tests (`test_v3_system.py`, `test_v31_safety_and_broker.py`) |
+| [`tests/`](./tests) | 38 unit & execution-safety regression tests (`test_v3_system.py`, `test_v31_safety_and_broker.py`) |
 
 ---
 

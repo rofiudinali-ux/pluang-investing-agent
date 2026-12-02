@@ -546,6 +546,140 @@ class TestPortfolioRiskStressCostsAndResearch(unittest.TestCase):
         self.assertEqual(idx_res["required_min_rr"], 2.0)
         self.assertTrue(idx_res["passes_min_rr"])
 
+    def test_v32_screener_dollar_volume_and_hard_quality_filters(self) -> None:
+        import json
+
+        from config_v3 import load_config
+        from market_screener import enrich_candidate_fundamentals, rank_candidates, sync_scan_to_config
+
+        # $600 stock trading 200k shares = $120M/d -> passes dollar-volume filter;
+        # $20 stock trading 200k shares = $4M/d -> rejected (<$10M/d for Core).
+        raw = {
+            "garp_all_sectors": [
+                {
+                    "symbol": "FICO",
+                    "quoteType": "EQUITY",
+                    "sector": "Industrials",
+                    "regularMarketPrice": 600.0,
+                    "forwardPE": 25.0,
+                    "fiftyDayAverage": 580.0,
+                    "twoHundredDayAverage": 540.0,
+                    "averageDailyVolume3Month": 200_000,
+                    "marketCap": 40_000_000_000,
+                },
+                {
+                    "symbol": "ILLIQ",
+                    "quoteType": "EQUITY",
+                    "sector": "Industrials",
+                    "regularMarketPrice": 20.0,
+                    "forwardPE": 15.0,
+                    "fiftyDayAverage": 19.0,
+                    "twoHundredDayAverage": 18.0,
+                    "averageDailyVolume3Month": 200_000,
+                    "marketCap": 10_000_000_000,
+                },
+            ]
+        }
+        ranked = rank_candidates(raw, limit_per_bucket=5)
+        self.assertEqual([x["symbol"] for x in ranked["garp_all_sectors"]], ["FICO"])
+
+        enriched_good = enrich_candidate_fundamentals(
+            {"symbol": "FICO", "sector": "Industrials", "score": 6.5, "market_cap_b": 40.0},
+            {
+                "returnOnEquity": 0.45,
+                "returnOnAssets": 0.18,
+                "grossMargins": 0.78,
+                "operatingMargins": 0.42,
+                "revenueGrowth": 0.16,
+                "freeCashflow": 1_500_000_000,
+                "totalDebt": 1_800_000_000,
+                "totalCash": 300_000_000,
+                "ebitda": 1_700_000_000,
+                "pegRatio": 1.3,
+                "52WeekChange": 0.25,
+                "SandP52WeekChange": 0.08,
+            },
+        )
+        self.assertEqual(enriched_good["severe_quality_flags"], [])
+        self.assertGreater(enriched_good["score"], 8.0)
+
+        enriched_bad = enrich_candidate_fundamentals(
+            {"symbol": "TRAP", "sector": "Consumer Cyclical", "score": 7.0, "market_cap_b": 10.0},
+            {
+                "returnOnEquity": 0.85,
+                "freeCashflow": -200_000_000,
+                "totalDebt": 6_000_000_000,
+                "totalCash": 200_000_000,
+                "ebitda": 900_000_000,
+                "revenueGrowth": -0.07,
+            },
+        )
+        self.assertIn("Negative FCF", enriched_bad["severe_quality_flags"])
+        self.assertIn("High Leverage (6.44x)", enriched_bad["severe_quality_flags"])
+
+        # sync_scan_to_config must exclude swing buckets & severe_quality_flags candidates
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg_path = Path(tmp) / "portfolio_config.json"
+            cfg_path.write_text(json.dumps(self.cfg, indent=2), encoding="utf-8")
+            sync_scan_to_config(
+                {
+                    "buckets": {
+                        "curated_universe": [],
+                        "garp_all_sectors": [enriched_good, enriched_bad],
+                        "swing_momentum": [{"symbol": "MEME", "sector": "Industrials", "score": 9.5, "severe_quality_flags": []}],
+                    }
+                },
+                path=cfg_path,
+            )
+            reloaded = load_config(cfg_path, create_if_missing=False)
+            self.assertIn("FICO", reloaded["outside_screening_universe"])
+            self.assertNotIn("TRAP", reloaded["outside_screening_universe"])
+            self.assertNotIn("MEME", reloaded["outside_screening_universe"])
+
+    def test_v32_idx_multifactor_scorer_beats_roe_traps(self) -> None:
+        from market_screener import score_idx_candidate
+
+        bbca_like = {
+            "symbol": "BBCA",
+            "name": "Bank Central Asia",
+            "sector": "Financial Services",
+            "price": 6175.0,
+            "avg_volume_3m": 200_000_000,
+            "pe_trailing": 12.5,
+            "pe_forward": 12.8,
+            "price_to_book": 2.68,
+            "roe_pct": 21.2,
+            "roa_pct": 3.7,
+            "operating_margin_pct": 65.8,
+            "revenue_growth_pct": 7.7,
+            "earnings_growth_pct": 9.5,
+            "dividend_yield_pct": 6.85,
+        }
+        unvr_trap = {
+            "symbol": "UNVR_TRAP",
+            "name": "Shrink Co",
+            "sector": "Consumer Defensive",
+            "price": 1665.0,
+            "avg_volume_3m": 20_000_000,
+            "pe_trailing": 18.0,
+            "pe_forward": 17.5,
+            "price_to_book": 18.0,
+            "roe_pct": 102.0,
+            "roa_pct": 6.0,
+            "operating_margin_pct": 13.0,
+            "revenue_growth_pct": -6.0,
+            "earnings_growth_pct": -11.0,
+            "dividend_yield_pct": 13.7,
+        }
+        illiquid = dict(bbca_like, symbol="ILLIQ_ID", price=500.0, avg_volume_3m=1_000_000)
+
+        sc_bbca = score_idx_candidate(bbca_like)
+        sc_trap = score_idx_candidate(unvr_trap)
+        self.assertIsNotNone(sc_bbca)
+        self.assertIsNone(sc_trap)
+        self.assertIsNone(score_idx_candidate(illiquid))
+        self.assertGreater(sc_bbca["quality_score"], 7.0)
+
 
 if __name__ == "__main__":
     unittest.main()
